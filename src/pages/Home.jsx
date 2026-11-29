@@ -1641,7 +1641,7 @@ function Home() {
         </main>
         {hasMore && (
           <div className="load-more-wrap">
-            <button type="button" className="load-more-button" onClick={loadMorePosts} disabled={loadingMore}>{loadingMore ? "Loading..." : "Load more feed"}</button>
+            <button type="button" className="load-more-button" onClick={loadMorePosts} disabled={loadingMore}>{loadingMore ? "Loading..." : "Load more services"}</button>
           </div>
         )}
       </>
@@ -1871,7 +1871,7 @@ function VoiceAvatar({ avatar, flag, size = 60, label = "", onZoom }) {
   const showImage = Boolean(avatar) && !broken;
   const inner = showImage
     ? <img src={avatar} alt="" loading="lazy" onError={() => setBroken(true)} />
-    : <span className="voice-flag-avatar" aria-hidden="true">{flag || "\u{1F30D}"}</span>;
+    : <RoundFlag className="voice-flag-avatar" flag={flag || "\u{1F30D}"} />;
   if (showImage && onZoom) {
     return (
       <button type="button" className="online-person-avatar is-zoomable" style={style} aria-label={`View ${label || "profile"} photo`}
@@ -1951,7 +1951,7 @@ function VoicePeople({ people, live, onZoom }) {
   const n = people.length;
   const lanes = n <= 10 ? 2 : 4;
   const perLane = Math.max(1, Math.ceil(n / lanes));
-  const base = n <= 6 ? 68 : n <= 10 ? 60 : 50;
+  const base = n <= 6 ? 52 : n <= 10 ? 48 : 44;
   const fit = Math.floor(Math.min((box.h - 42 - 28 * (perLane - 0.5)) / (1 + (perLane - 0.5)), box.w * (lanes === 2 ? 0.26 : 0.19)));
   const size = Math.min(base, fit);
   const grid = n > 24 || size < 34;
@@ -2558,10 +2558,11 @@ function OnlineVoiceLanding() {
 
   return (
     <section className="online-voice-page vr-full">
-      <div className="vr-bg">
+      <div className="vr-bg" onContextMenu={(e) => e.preventDefault()}>
         {currentMedia ? (
           currentMedia.kind === "video" ? (
             <video key={currentMedia.id} ref={mediaRef} className="vr-media-video" src={currentMedia.url} autoPlay muted playsInline webkit-playsinline="true" preload="auto"
+              controlsList="nodownload noplaybackrate noremoteplayback" disablePictureInPicture disableRemotePlayback draggable={false} onContextMenu={(e) => e.preventDefault()}
               loop={mediaItems.length < 2} onEnded={nextMedia} onError={() => setMediaFailed(true)}
               onLoadedMetadata={() => setNoPicture(false)}
               onTimeUpdate={(e) => { const v = e.currentTarget; if (v.currentTime > 1.5 && v.videoWidth === 0) setNoPicture(true); }} />
@@ -2569,7 +2570,7 @@ function OnlineVoiceLanding() {
             <div className="vr-media-audio">
               <span className={`vr-music-art${soundOn ? " is-on" : ""}`} aria-hidden="true">{"\u{1F3B5}"}</span>
               <span className={`vr-eq${soundOn && !anySpeaking ? " is-on" : ""}`} aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
-              <audio key={currentMedia.id} ref={mediaRef} src={currentMedia.url} autoPlay muted preload="auto"
+              <audio key={currentMedia.id} ref={mediaRef} src={currentMedia.url} autoPlay muted preload="auto" controlsList="nodownload" onContextMenu={(e) => e.preventDefault()}
                 loop={mediaItems.length < 2} onEnded={nextMedia} onError={() => setMediaFailed(true)} />
             </div>
           )
@@ -2756,6 +2757,34 @@ const ComingSoonPanel = memo(({ category, onBack }) => {
 });
 ComingSoonPanel.displayName = "ComingSoonPanel";
 
+// Turns a flag emoji (two regional-indicator letters) into its country code, e.g. "🇮🇳" -> "in".
+function flagCodeFromEmoji(flag) {
+  const points = [...String(flag || "").trim()].map((char) => char.codePointAt(0));
+  if (points.length !== 2) return "";
+  const letters = points.map((point) => point - 127397);
+  if (letters.some((letter) => letter < 65 || letter > 90)) return "";
+  return String.fromCharCode(...letters).toLowerCase();
+}
+
+// A real flag picture cropped into a circle (fills the whole round shape).
+// Falls back to the emoji if the country is unknown or the image can't load.
+function RoundFlag({ flag, className = "" }) {
+  const code = flagCodeFromEmoji(flag);
+  const [broken, setBroken] = useState(false);
+  if (!code || broken) return <span className={`${className} is-emoji`}>{flag || "🌍"}</span>;
+  return (
+    <img
+      className={className}
+      src={`https://flagcdn.com/w160/${code}.png`}
+      alt=""
+      loading="lazy"
+      decoding="async"
+      draggable={false}
+      onError={() => setBroken(true)}
+    />
+  );
+}
+
 function formatMediaTime(value) {
   const total = Math.max(0, Math.floor(Number(value) || 0));
   const minutes = Math.floor(total / 60);
@@ -2885,7 +2914,7 @@ const ServicePost = memo(function ServicePost({
   const [replyFlag, setReplyFlag] = useState("🇷🇼");
   const [replyMessage, setReplyMessage] = useState("");
   const [replyPhoto, setReplyPhoto] = useState(null);
-  const [replySeconds, setReplySeconds] = useState(5);
+  const [replySeconds, setReplySeconds] = useState(3);
   const [replySending, setReplySending] = useState(false);
   const [replyError, setReplyError] = useState("");
   const [saved, setSaved] = useState(() => {
@@ -2921,7 +2950,7 @@ const ServicePost = memo(function ServicePost({
   useEffect(() => {
     if (comments.length < 2 || rotationPaused) return undefined;
     const current = comments[commentIndex % comments.length];
-    const seconds = Math.min(10, Math.max(1, Number(current?.display_seconds) || 5));
+    const seconds = Math.min(5, Math.max(1, Number(current?.display_seconds) || 5));
     const timer = window.setTimeout(() => { setCommentIndex((value) => (value + 1) % comments.length); setReplyExpanded(false); }, seconds * 1000);
     return () => window.clearTimeout(timer);
   }, [postId, comments, commentIndex, rotationPaused]);
@@ -3046,12 +3075,12 @@ const ServicePost = memo(function ServicePost({
                     <img className="comment-avatar" src={commentAvatar} alt={`${commentName}'s profile`} onError={() => setAvatarBroken(commentAvatar)} />
                   </button>
                 ) : (
-                  <span className="comment-avatar-zoom is-flag" aria-hidden="true"><span className="comment-flag-avatar">{activeComment?.country_flag || flag}</span></span>
+                  <span className="comment-avatar-zoom is-flag" aria-hidden="true"><RoundFlag className="comment-flag-avatar" flag={activeComment?.country_flag || flag} /></span>
                 )}
                 <div className="comment-copy">
                   <div className="comment-author-row">
                     <strong>{commentName}</strong>
-                    <span className="comment-country-flag">{activeComment?.country_flag || flag}</span>
+                    <RoundFlag className="comment-country-flag" flag={activeComment?.country_flag || flag} />
                     {commentWhen && <span className="comment-when">· {commentWhen}</span>}
                   </div>
                   <p>{replyExpanded || String(commentText).length <= 260 ? commentText : `${String(commentText).slice(0, 260)}…`}</p>
@@ -3668,11 +3697,11 @@ const ServicePost = memo(function ServicePost({
 .home-post .post-replies-chat .comment-copy p,
 .home-post .post-replies-chat .comment-copy .tagline-toggle-button{grid-column:1 / -1!important}
 /* Seconds picker in the reply form */
-.reply-seconds-field{display:flex;flex-direction:column;gap:6px;margin:4px 0 2px;padding:10px 12px;border:1px solid rgba(255,211,107,.28);border-radius:12px;background:rgba(255,190,55,.06)}
-.reply-seconds-field label{display:flex;align-items:center;justify-content:space-between;gap:10px;color:#dfe8f8;font-size:13px;font-weight:600}
-.reply-seconds-field strong{flex:0 0 auto;color:#ffd36b;font-size:15px}
-.reply-seconds-field input[type="range"]{width:100%;accent-color:#ffd36b;min-height:32px}
-.reply-seconds-scale{display:flex;justify-content:space-between;color:#9fb5d3;font-size:11px}
+.reply-seconds-field{margin:6px 0 2px;padding:10px 12px 12px;border:1px solid rgba(255,211,107,.3);border-radius:12px;background:rgba(255,190,55,.06)}
+.reply-seconds-field legend{padding:0 6px;color:#ffd36b;font-size:13px;font-weight:700}
+.reply-seconds-options{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.reply-seconds-option{min-height:44px;padding:0;border:1px solid rgba(159,181,211,.3);border-radius:10px;color:#dfe8f8;background:rgba(255,255,255,.04);font-size:13px;font-weight:700;cursor:pointer}
+.reply-seconds-option.is-active{border-color:#ffd36b;color:#1a1200;background:#ffd36b}
 
       `}</style>
 
@@ -3741,22 +3770,22 @@ const ServicePost = memo(function ServicePost({
               <div className="reply-bot-bubble">Now write your reply. Your message will appear with this post.</div>
               <textarea aria-label="Your reply" autoFocus value={replyMessage} onChange={(event) => setReplyMessage(event.target.value)} placeholder="Write your message..." maxLength={500} rows={4} />
               <div className="reply-message-meta">{replyMessage.length}/500</div>
-              <div className="reply-seconds-field">
-                <label htmlFor={`reply-seconds-${postId}`}>
-                  <span>How long should your feedback stay on screen?</span>
-                  <strong>{replySeconds} sec</strong>
-                </label>
-                <input
-                  id={`reply-seconds-${postId}`}
-                  type="range"
-                  min="1"
-                  max="10"
-                  step="1"
-                  value={replySeconds}
-                  onChange={(event) => setReplySeconds(Number(event.target.value))}
-                />
-                <div className="reply-seconds-scale" aria-hidden="true"><span>1 sec</span><span>10 sec</span></div>
-              </div>
+              <fieldset className="reply-seconds-field">
+                <legend>Show my feedback for</legend>
+                <div className="reply-seconds-options">
+                  {[1, 2, 3, 4, 5].map((value) => (
+                    <button
+                      type="button"
+                      key={value}
+                      className={`reply-seconds-option${replySeconds === value ? " is-active" : ""}`}
+                      onClick={() => setReplySeconds(value)}
+                      aria-pressed={replySeconds === value}
+                    >
+                      {value} sec
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
               <div className="reply-chat-buttons">
                 <button type="button" className="reply-back-button" onClick={() => setReplyStep(2)}>Back</button>
                 <button type="submit" disabled={replySending || !replyMessage.trim()}>{replySending ? "Sending..." : "Send reply"} <span>➤</span></button>
@@ -6198,7 +6227,26 @@ function HomeStylesInner() {
       .home-page .home-post .post-feedback-overlay .comment-when { color: #c3cfe4 !important; font-size: 11px !important; }
       .home-page .home-post .post-feedback-overlay .comment-copy p { flex: 1 0 100% !important; display: -webkit-box !important; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden !important; margin: 0 !important; color: #fff !important; font-size: 15px !important; font-weight: 500 !important; line-height: 1.4 !important; white-space: pre-line; text-align: center !important; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7); }
       .home-page .home-post .post-feedback-overlay .comment-copy .tagline-toggle-button { display: none !important; }
+      /* Flags: the flag itself is the circle, no card or background around it */
+      .home-page .home-post .comment-avatar-zoom.is-flag,
+      .home-page .home-post .post-feedback-overlay .comment-avatar-zoom.is-flag { display: block !important; padding: 0 !important; overflow: hidden !important; border: 0 !important; border-radius: 50% !important; background: transparent !important; box-shadow: none !important; }
+      .home-page .home-post img.comment-flag-avatar { display: block; width: 100% !important; height: 100% !important; object-fit: cover; border-radius: 50%; }
+      .home-page .home-post span.comment-flag-avatar.is-emoji { display: grid; place-items: center; width: 100%; height: 100%; font-size: 15px; line-height: 1; }
+      .home-page .home-post img.comment-country-flag { display: inline-block; flex: 0 0 auto; width: 14px !important; height: 14px !important; object-fit: cover; border-radius: 50%; vertical-align: middle; }
       @media (prefers-reduced-transparency: reduce) { .home-page .home-post .post-feedback-overlay { background: rgba(10, 14, 28, 0.85); -webkit-backdrop-filter: none; backdrop-filter: none; } }
+      /* Social Feedback a little bigger: title, badge and photo */
+      .home-page .home-post .post-feedback-overlay .social-reactions-button,
+      .home-page .home-post .post-feedback-overlay .social-reactions-button > .social-feedback-title { font-size: 13.5px !important; }
+      .home-page .home-post .post-feedback-overlay .social-reaction-emoji { font-size: 15px !important; }
+      .home-page .home-post .post-feedback-overlay .social-reactions-button small { min-width: 21px; height: 21px; font-size: 11.5px !important; }
+      .home-page .home-post .post-feedback-overlay .comment-avatar-zoom { width: 30px !important; height: 30px !important; min-width: 30px !important; min-height: 30px !important; }
+      .home-page .home-post .post-feedback-overlay .comment-author-row strong { font-size: 13.5px !important; }
+
+      /* Live Conversation: background media can't be long-pressed or saved; flags fill the avatar circle */
+      .online-voice-page .vr-bg { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+      .online-voice-page .vr-media-video, .online-voice-page .vr-media-audio audio { pointer-events: none; -webkit-touch-callout: none; -webkit-user-drag: none; }
+      .online-voice-page img.voice-flag-avatar { display: block; width: 100% !important; height: 100% !important; object-fit: cover; border-radius: 50%; }
+      .online-voice-page .online-person-avatar:has(img.voice-flag-avatar) { background: transparent !important; }
 
 
       /* the reply form is a bottom sheet: it can never be cut off, and Send/Back stay in reach */
