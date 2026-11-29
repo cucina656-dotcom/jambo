@@ -1641,7 +1641,7 @@ function Home() {
         </main>
         {hasMore && (
           <div className="load-more-wrap">
-            <button type="button" className="load-more-button" onClick={loadMorePosts} disabled={loadingMore}>{loadingMore ? "Loading..." : "Load more services"}</button>
+            <button type="button" className="load-more-button" onClick={loadMorePosts} disabled={loadingMore}>{loadingMore ? "Loading..." : "Load more feed"}</button>
           </div>
         )}
       </>
@@ -3080,7 +3080,9 @@ const ServicePost = memo(function ServicePost({
                 <div className="comment-copy">
                   <div className="comment-author-row">
                     <strong>{commentName}</strong>
-                    <RoundFlag className="comment-country-flag" flag={activeComment?.country_flag || flag} />
+                    {commentAvatar && avatarBroken !== commentAvatar && (
+                      <RoundFlag className="comment-country-flag" flag={activeComment?.country_flag || flag} />
+                    )}
                     {commentWhen && <span className="comment-when">· {commentWhen}</span>}
                   </div>
                   <p>{replyExpanded || String(commentText).length <= 260 ? commentText : `${String(commentText).slice(0, 260)}…`}</p>
@@ -6232,7 +6234,7 @@ function HomeStylesInner() {
       .home-page .home-post .post-feedback-overlay .comment-avatar-zoom.is-flag { display: block !important; padding: 0 !important; overflow: hidden !important; border: 0 !important; border-radius: 50% !important; background: transparent !important; box-shadow: none !important; }
       .home-page .home-post img.comment-flag-avatar { display: block; width: 100% !important; height: 100% !important; object-fit: cover; border-radius: 50%; }
       .home-page .home-post span.comment-flag-avatar.is-emoji { display: grid; place-items: center; width: 100%; height: 100%; font-size: 15px; line-height: 1; }
-      .home-page .home-post img.comment-country-flag { display: inline-block; flex: 0 0 auto; width: 14px !important; height: 14px !important; object-fit: cover; border-radius: 50%; vertical-align: middle; }
+      .home-page .home-post img.comment-country-flag { display: inline-block; flex: 0 0 auto; width: 20px !important; height: 14px !important; object-fit: cover; border: 0 !important; border-radius: 2px !important; background: transparent !important; box-shadow: none !important; vertical-align: middle; }
       @media (prefers-reduced-transparency: reduce) { .home-page .home-post .post-feedback-overlay { background: rgba(10, 14, 28, 0.85); -webkit-backdrop-filter: none; backdrop-filter: none; } }
       /* Social Feedback a little bigger: title, badge and photo */
       .home-page .home-post .post-feedback-overlay .social-reactions-button,
