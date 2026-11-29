@@ -6037,6 +6037,25 @@ function HomeStylesInner() {
       .home-page .home-post .post-replies-chat .comment-author-row strong { font-size: 15px; font-weight: 800; line-height: 1.2; }
       .home-page .home-post .post-replies-chat .comment-when { color: #9fb5d3; font-size: 13.5px; font-weight: 500; }
       .home-page .home-post .post-replies-chat .comment-copy p { font-size: 15px; line-height: 1.45; margin: 2px 0 0; }
+      /* ===== Trendz post polish: Social Feedback + comment on top, media, then date + description ===== */
+      .home-page .home-post.service-reel-card { margin: 0 0 14px !important; padding: 0 0 6px !important; border: 1px solid rgba(80, 170, 255, 0.14) !important; border-radius: 18px !important; background: #061430 !important; overflow: hidden !important; }
+      .home-page .home-post .social-reaction-actions { min-height: 0 !important; padding: 12px 14px 10px !important; border: 0 !important; }
+      .home-page .home-post .social-reaction-actions .social-reactions-button { min-height: 40px !important; padding: 0 14px !important; gap: 8px !important; border: 1px solid rgba(255, 211, 107, 0.35) !important; border-radius: 999px !important; background: rgba(255, 190, 55, 0.1) !important; color: #ffd36b !important; font-size: 14px !important; font-weight: 800 !important; text-shadow: none !important; }
+      .home-page .home-post .social-reaction-actions .social-reactions-button small { padding: 1px 8px !important; border-radius: 999px !important; background: #ffd36b !important; color: #1a1200 !important; font-size: 12px !important; font-weight: 900 !important; }
+      .home-page .home-post .social-reaction-actions .social-reaction-emoji { font-size: 18px !important; }
+      .home-page .home-post .post-replies-chat { padding: 0 14px 12px !important; border: 0 !important; background: transparent !important; }
+      .home-page .home-post .post-replies-chat .rotating-comment { display: grid !important; grid-template-columns: 44px minmax(0, 1fr) !important; column-gap: 12px !important; row-gap: 8px !important; align-items: center !important; height: auto !important; min-height: 0 !important; padding: 12px 14px !important; border: 1px solid rgba(82, 185, 255, 0.18) !important; border-radius: 16px !important; background: rgba(17, 38, 72, 0.7) !important; }
+      .home-page .home-post .post-replies-chat .comment-avatar-zoom { grid-column: 1 !important; grid-row: 1 !important; width: 44px !important; height: 44px !important; min-width: 44px !important; min-height: 44px !important; flex: none !important; overflow: hidden !important; box-shadow: 0 0 0 2px rgba(255, 211, 107, 0.55) !important; }
+      .home-page .home-post .post-replies-chat .comment-flag-avatar { font-size: 24px; }
+      .home-page .home-post .post-replies-chat .comment-copy { display: contents !important; }
+      .home-page .home-post .post-replies-chat .comment-author-row { grid-column: 2 !important; grid-row: 1 !important; min-width: 0; margin: 0 !important; gap: 6px !important; }
+      .home-page .home-post .post-replies-chat .comment-author-row strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .home-page .home-post .post-replies-chat .comment-copy p { grid-column: 1 / -1 !important; margin: 0 !important; color: #e7efff !important; font-size: 15px !important; line-height: 1.5 !important; white-space: pre-line; }
+      .home-page .home-post .post-replies-chat .comment-copy .tagline-toggle-button { grid-column: 1 / -1 !important; justify-self: start; }
+      .home-page .home-post .post-media-frame { background: #000 !important; }
+      .home-page .home-post .post-date-row { padding: 12px 14px 2px !important; color: #8fa3c7 !important; font-size: 12px !important; }
+      .home-page .home-post .post-content-block { padding: 2px 14px 10px !important; }
+      .home-page .home-post .post-description { font-size: 15px !important; line-height: 1.5 !important; }
 
       /* the reply form is a bottom sheet: it can never be cut off, and Send/Back stay in reach */
       .reply-sheet-backdrop { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 3000; display: flex; align-items: flex-end; justify-content: center; background: rgba(2, 6, 18, 0.7); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
