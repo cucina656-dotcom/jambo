@@ -3480,23 +3480,34 @@ const ServicePost = memo(function ServicePost({
 .home-post .post-replies-chat:not(:has(.rotating-comment)){
   display:none!important;
 }
-/* New order: date, Social Feedback, media, description, comments */
+/* New order: Social Feedback title + comment on top, media, then date + description */
 .home-post .social-reaction-actions{
-  order:1!important;
+  order:0!important;
   position:static!important;
   width:100%!important;
   height:auto!important;
   min-height:44px!important;
-  padding:0 14px 6px!important;
+  padding:8px 14px 2px!important;
   justify-content:flex-start!important;
   border:0!important;
   background:transparent!important;
 }
-.home-post .post-content-block{
-  order:3!important;
-  padding:10px 14px 12px!important;
+.home-post .post-replies-chat{
+  order:1!important;
+  padding:2px 12px 10px!important;
 }
-.home-post .post-replies-chat{order:4!important}
+.home-post .post-media-frame,
+.home-post .post-media-frame.is-portrait,
+.home-post .post-media-frame.is-landscape,
+.home-post .post-media-frame.is-square{order:2!important}
+.home-post .post-date-row{
+  order:3!important;
+  padding:10px 14px 2px!important;
+}
+.home-post .post-content-block{
+  order:4!important;
+  padding:2px 14px 12px!important;
+}
 .home-post .post-reply-chat-form{order:5!important}
 /* Comment avatar sits beside the name + flag; the message runs full width below */
 .home-post .post-replies-chat .rotating-comment{
