@@ -2756,6 +2756,109 @@ const ComingSoonPanel = memo(({ category, onBack }) => {
 });
 ComingSoonPanel.displayName = "ComingSoonPanel";
 
+function formatMediaTime(value) {
+  const total = Math.max(0, Math.floor(Number(value) || 0));
+  const minutes = Math.floor(total / 60);
+  const seconds = String(total % 60).padStart(2, "0");
+  return `${minutes}:${seconds}`;
+}
+
+// Video with Gwamo's own control bar pinned to the bottom edge, and the
+// browser's download / picture-in-picture / cast options switched off.
+const ProtectedVideo = memo(function ProtectedVideo({ src, videoRef, onLoadedMetadata }) {
+  const elementRef = useRef(null);
+  const [playing, setPlaying] = useState(false);
+  const [time, setTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [muted, setMuted] = useState(false);
+  const setRef = useCallback((element) => {
+    elementRef.current = element;
+    if (typeof videoRef === "function") videoRef(element);
+  }, [videoRef]);
+  const togglePlay = useCallback(() => {
+    const video = elementRef.current;
+    if (!video) return;
+    if (video.paused) video.play().catch(() => {});
+    else video.pause();
+  }, []);
+  const toggleMute = useCallback(() => {
+    const video = elementRef.current;
+    if (video) video.muted = !video.muted;
+  }, []);
+  const seek = useCallback((event) => {
+    const video = elementRef.current;
+    if (!video) return;
+    video.currentTime = Number(event.target.value) || 0;
+    setTime(video.currentTime);
+  }, []);
+  const toggleFullscreen = useCallback(() => {
+    const frame = elementRef.current?.closest(".post-media-frame");
+    if (document.fullscreenElement) { document.exitFullscreen?.().catch(() => {}); return; }
+    if (frame?.requestFullscreen) frame.requestFullscreen().catch(() => {});
+    else elementRef.current?.webkitEnterFullscreen?.();
+  }, []);
+  const percent = duration ? Math.min(100, (time / duration) * 100) : 0;
+  return (
+    <>
+      <video
+        className="home-media"
+        src={src}
+        playsInline
+        preload="metadata"
+        ref={setRef}
+        controlsList="nodownload noplaybackrate noremoteplayback"
+        disablePictureInPicture
+        disableRemotePlayback
+        draggable={false}
+        onContextMenu={(event) => event.preventDefault()}
+        onClick={togglePlay}
+        onLoadedMetadata={(event) => { setDuration(event.currentTarget.duration || 0); if (onLoadedMetadata) onLoadedMetadata(event); }}
+        onTimeUpdate={(event) => setTime(event.currentTarget.currentTime)}
+        onPlay={() => setPlaying(true)}
+        onPause={() => setPlaying(false)}
+        onEnded={() => setPlaying(false)}
+        onVolumeChange={(event) => setMuted(event.currentTarget.muted)}
+      />
+      {!playing && (
+        <button type="button" className="pv-big-play" onClick={togglePlay} aria-label="Play video">
+          <svg width="30" height="30" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" /></svg>
+        </button>
+      )}
+      <div className="pv-controls" onClick={(event) => event.stopPropagation()}>
+        <button type="button" className="pv-btn" onClick={togglePlay} aria-label={playing ? "Pause" : "Play"}>
+          {playing ? (
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" /></svg>
+          ) : (
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" /></svg>
+          )}
+        </button>
+        <input
+          type="range"
+          className="pv-progress"
+          min="0"
+          max={duration || 0}
+          step="0.1"
+          value={Math.min(time, duration || 0)}
+          onChange={seek}
+          style={{ "--pv-pct": `${percent}%` }}
+          aria-label="Seek"
+        />
+        <span className="pv-time">{formatMediaTime(time)} / {formatMediaTime(duration)}</span>
+        <button type="button" className="pv-btn" onClick={toggleMute} aria-label={muted ? "Unmute" : "Mute"}>
+          {muted ? (
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z" /><path d="m22 9-6 6M16 9l6 6" /></svg>
+          ) : (
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z" /><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14" /></svg>
+          )}
+        </button>
+        <button type="button" className="pv-btn" onClick={toggleFullscreen} aria-label="Full screen">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg>
+        </button>
+      </div>
+    </>
+  );
+});
+
 const ServicePost = memo(function ServicePost({
   post, index, postId, isActive, reacted, reacting, mediaAspectRatio,
   onMediaAspectRatio, postRefCallback, videoRefCallback, onReact,
@@ -2894,11 +2997,12 @@ const ServicePost = memo(function ServicePost({
 
   return (
     <article ref={postRefCallback} data-index={index} className="home-post service-reel-card" data-post-id={postId}>
-      <div className={`post-media-frame ${aspectClass}`} ref={mediaRef}>
+      <div className={`post-media-frame ${aspectClass}${isVideo ? " has-video" : ""}`} ref={mediaRef} onContextMenu={(event) => event.preventDefault()}>
+        {isImage && <div className="media-shield" aria-hidden="true" />}
         {isImage ? (
-          <img className="home-media" src={mediaUrl} alt={title || "Gwamo post media"} loading="lazy" onLoad={handleMediaLoad} onError={(event) => { event.currentTarget.onerror = null; event.currentTarget.src = IMAGE_FALLBACK_SRC; }} />
+          <img className="home-media" src={mediaUrl} alt={title || "Gwamo post media"} loading="lazy" onLoad={handleMediaLoad} draggable={false} onContextMenu={(event) => event.preventDefault()} onError={(event) => { event.currentTarget.onerror = null; event.currentTarget.src = IMAGE_FALLBACK_SRC; }} />
         ) : isVideo ? (
-          <video className="home-media" src={mediaUrl} controls playsInline preload="metadata" ref={videoRefCallback} onLoadedMetadata={handleMediaLoad} />
+          <ProtectedVideo src={mediaUrl} videoRef={videoRefCallback} onLoadedMetadata={handleMediaLoad} />
         ) : (
           <iframe className="home-media post-embed-media" src={getEmbedUrl(mediaUrl)} title={title || "Gwamo media"} loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen />
         )}
@@ -2911,57 +3015,57 @@ const ServicePost = memo(function ServicePost({
             </div>
           )}
         </div>
-      </div>
-      <div className={`post-feedback-overlay${activeComment ? " has-comment" : ""}`}>
-        <div className="post-actions-row social-reaction-actions" aria-label="Social feedback">
-          <button
-            type="button"
-            className="post-action social-reactions-button"
-            onClick={() => { setReplyOpen((open) => !open); setReplyStep(0); setReplyError(""); }}
-            aria-expanded={replyOpen}
-          >
-            <span className="social-feedback-title">
-              <span className="social-reaction-emoji" aria-hidden="true">✨</span>
-              <span>{replyOpen ? "Close Social Feedback" : commentCount > 0 ? "Social Feedback" : "Add feedback"}</span>
-            </span>
-            {commentCount > 0 && <small>{formatCount(commentCount)}</small>}
-          </button>
-        </div>
-        <section className="post-replies-chat" aria-label="Replies" hidden={!activeComment}>
-          {activeComment ? (
-            <div
-              className="rotating-comment"
-              key={`${postId}-${activeComment.id || commentIndex}`}
-              onPointerDown={() => setRotationPaused(true)}
-              onPointerUp={() => setRotationPaused(false)}
-              onPointerLeave={() => setRotationPaused(false)}
-              onTouchStart={() => setRotationPaused(true)}
-              onTouchEnd={() => setRotationPaused(false)}
+        <div className={`post-feedback-overlay${activeComment ? " has-comment" : ""}`}>
+          <div className="post-actions-row social-reaction-actions" aria-label="Social feedback">
+            <button
+              type="button"
+              className="post-action social-reactions-button"
+              onClick={() => { setReplyOpen((open) => !open); setReplyStep(0); setReplyError(""); }}
+              aria-expanded={replyOpen}
             >
-              {commentAvatar && avatarBroken !== commentAvatar ? (
-                <button type="button" className="comment-avatar-zoom" aria-label={`View ${commentName}'s full profile picture`} onClick={() => setAvatarZoomOpen(true)}>
-                  <img className="comment-avatar" src={commentAvatar} alt={`${commentName}'s profile`} onError={() => setAvatarBroken(commentAvatar)} />
-                </button>
-              ) : (
-                <span className="comment-avatar-zoom is-flag" aria-hidden="true"><span className="comment-flag-avatar">{activeComment?.country_flag || flag}</span></span>
-              )}
-              <div className="comment-copy">
-                <div className="comment-author-row">
-                  <strong>{commentName}</strong>
-                  <span className="comment-country-flag">{activeComment?.country_flag || flag}</span>
-                  {commentWhen && <span className="comment-when">· {commentWhen}</span>}
+              <span className="social-feedback-title">
+                <span className="social-reaction-emoji" aria-hidden="true">✨</span>
+                <span>{replyOpen ? "Close Social Feedback" : commentCount > 0 ? "Social Feedback" : "Add feedback"}</span>
+              </span>
+              {commentCount > 0 && <small>{formatCount(commentCount)}</small>}
+            </button>
+          </div>
+          <section className="post-replies-chat" aria-label="Replies" hidden={!activeComment}>
+            {activeComment ? (
+              <div
+                className="rotating-comment"
+                key={`${postId}-${activeComment.id || commentIndex}`}
+                onPointerDown={() => setRotationPaused(true)}
+                onPointerUp={() => setRotationPaused(false)}
+                onPointerLeave={() => setRotationPaused(false)}
+                onTouchStart={() => setRotationPaused(true)}
+                onTouchEnd={() => setRotationPaused(false)}
+              >
+                {commentAvatar && avatarBroken !== commentAvatar ? (
+                  <button type="button" className="comment-avatar-zoom" aria-label={`View ${commentName}'s full profile picture`} onClick={() => setAvatarZoomOpen(true)}>
+                    <img className="comment-avatar" src={commentAvatar} alt={`${commentName}'s profile`} onError={() => setAvatarBroken(commentAvatar)} />
+                  </button>
+                ) : (
+                  <span className="comment-avatar-zoom is-flag" aria-hidden="true"><span className="comment-flag-avatar">{activeComment?.country_flag || flag}</span></span>
+                )}
+                <div className="comment-copy">
+                  <div className="comment-author-row">
+                    <strong>{commentName}</strong>
+                    <span className="comment-country-flag">{activeComment?.country_flag || flag}</span>
+                    {commentWhen && <span className="comment-when">· {commentWhen}</span>}
+                  </div>
+                  <p>{replyExpanded || String(commentText).length <= 260 ? commentText : `${String(commentText).slice(0, 260)}…`}</p>
+                  {String(commentText).length > 260 && <button type="button" className="tagline-toggle-button" onClick={() => setReplyExpanded((value) => !value)}>{replyExpanded ? "Read less" : "Read more"}</button>}
                 </div>
-                <p>{replyExpanded || String(commentText).length <= 260 ? commentText : `${String(commentText).slice(0, 260)}…`}</p>
-                {String(commentText).length > 260 && <button type="button" className="tagline-toggle-button" onClick={() => setReplyExpanded((value) => !value)}>{replyExpanded ? "Read less" : "Read more"}</button>}
               </div>
-            </div>
-          ) : (
-            <div className="reply-empty-state">
-              <span className="reply-empty-icon">💬</span>
-              <span>Start a conversation about this post.</span>
-            </div>
-          )}
-        </section>
+            ) : (
+              <div className="reply-empty-state">
+                <span className="reply-empty-icon">💬</span>
+                <span>Start a conversation about this post.</span>
+              </div>
+            )}
+          </section>
+        </div>
       </div>
 
 
@@ -6043,46 +6147,58 @@ function HomeStylesInner() {
       .home-page .home-post .post-replies-chat .comment-author-row strong { font-size: 15px; font-weight: 800; line-height: 1.2; }
       .home-page .home-post .post-replies-chat .comment-when { color: #9fb5d3; font-size: 13.5px; font-weight: 500; }
       .home-page .home-post .post-replies-chat .comment-copy p { font-size: 15px; line-height: 1.45; margin: 2px 0 0; }
-      /* ===== Trendz post: media with date + details floating on top, compact Social Feedback right under it ===== */
+      /* ===== Trendz post: full-screen protected media, details on top, Social Feedback as a subtitle ===== */
       .home-page .home-post.service-reel-card { margin: 0 0 14px !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important; overflow: visible !important; }
       .home-page .home-post .post-media-frame,
       .home-page .home-post .post-media-frame.is-portrait,
       .home-page .home-post .post-media-frame.is-landscape,
-      .home-page .home-post .post-media-frame.is-square { position: relative !important; width: 100% !important; height: calc(100svh - var(--top-offset, 64px) - var(--nav-h, 64px) - 112px) !important; min-height: 340px !important; max-height: none !important; margin: 0 !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; overflow: hidden !important; background: #000 !important; }
-      .home-page .home-post .post-media-frame .home-media { position: absolute !important; inset: 0 !important; width: 100% !important; height: 100% !important; min-height: 0 !important; max-height: none !important; border: 0 !important; border-radius: 0 !important; object-fit: contain !important; object-position: center !important; background: #000 !important; }
+      .home-page .home-post .post-media-frame.is-square { position: relative !important; width: 100% !important; height: calc(100svh - var(--top-offset, 64px) - var(--nav-h, 64px)) !important; min-height: 380px !important; max-height: none !important; margin: 0 !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; overflow: hidden !important; background: #000 !important; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+      .home-page .home-post .post-media-frame:fullscreen { height: 100vh !important; }
+      .home-page .home-post .post-media-frame .home-media { position: absolute !important; inset: 0 !important; width: 100% !important; height: 100% !important; min-height: 0 !important; max-height: none !important; border: 0 !important; border-radius: 0 !important; object-fit: contain !important; object-position: center !important; background: #000 !important; -webkit-user-drag: none; -webkit-touch-callout: none; }
       .home-page .home-post .post-media-frame.is-portrait .home-media { object-fit: cover !important; }
+      .home-page .home-post .media-shield { position: absolute; inset: 0; z-index: 2; background: transparent; -webkit-touch-callout: none; }
+
+      /* Gwamo video controls, flush with the bottom edge of the media */
+      .home-page .home-post .pv-controls { position: absolute; z-index: 8; left: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 8px; height: 46px; padding: 0 10px; box-sizing: border-box; background: linear-gradient(to top, rgba(0, 0, 0, 0.7), rgba(0, 0, 0, 0)); }
+      .home-page .home-post .pv-btn { flex: 0 0 auto; width: 36px; height: 36px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; color: #fff; background: transparent; cursor: pointer; }
+      .home-page .home-post .pv-btn:active { background: rgba(255, 255, 255, 0.15); }
+      .home-page .home-post .pv-progress { flex: 1 1 auto; min-width: 0; height: 4px; margin: 0; border-radius: 999px; -webkit-appearance: none; appearance: none; background: linear-gradient(to right, #ffd23f var(--pv-pct, 0%), rgba(255, 255, 255, 0.3) var(--pv-pct, 0%)); cursor: pointer; }
+      .home-page .home-post .pv-progress::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; border: 0; border-radius: 50%; background: #ffd23f; box-shadow: 0 0 8px rgba(255, 210, 63, 0.7); }
+      .home-page .home-post .pv-progress::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: #ffd23f; }
+      .home-page .home-post .pv-time { flex: 0 0 auto; color: #fff; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+      .home-page .home-post .pv-big-play { position: absolute; z-index: 5; left: 50%; top: 50%; width: 66px; height: 66px; transform: translate(-50%, -50%); display: grid; place-items: center; padding: 0 0 0 4px; border: 2px solid rgba(255, 255, 255, 0.85); border-radius: 50%; color: #fff; background: rgba(0, 0, 0, 0.42); cursor: pointer; }
 
       /* Top: date + name + description float over the media with no box behind them */
-      .home-page .home-post .post-top-overlay { position: absolute; z-index: 6; top: 10px; left: 12px; right: 12px; max-height: 38%; overflow-y: auto; padding: 0; background: transparent; border: 0; box-shadow: none; pointer-events: auto; }
+      .home-page .home-post .post-top-overlay { position: absolute; z-index: 6; top: 10px; left: 12px; right: 12px; max-height: 34%; overflow-y: auto; padding: 0; background: transparent; border: 0; box-shadow: none; }
       .home-page .home-post .post-top-overlay .post-date-row { min-height: 0 !important; padding: 0 !important; color: #e6edf9 !important; font-size: 11.5px !important; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9), 0 0 10px rgba(0, 0, 0, 0.7); }
       .home-page .home-post .post-top-overlay .post-content-block { max-height: none !important; overflow: visible !important; padding: 2px 0 0 !important; background: transparent !important; }
       .home-page .home-post .post-top-overlay .service-name { margin: 0 0 2px !important; color: #fff !important; font-size: 15px !important; line-height: 1.3 !important; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9), 0 0 12px rgba(0, 0, 0, 0.75); }
       .home-page .home-post .post-top-overlay .post-description { margin: 0 !important; color: #fff !important; font-size: 14px !important; line-height: 1.45 !important; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9), 0 0 12px rgba(0, 0, 0, 0.75); }
       .home-page .home-post .post-top-overlay .tagline-toggle-button { color: #ffd36b !important; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9); }
 
-      /* Under the media: compact Social Feedback, sitting just above the next post */
-      .home-page .home-post .post-feedback-overlay { position: relative; margin: 8px 10px 0; padding: 2px 12px 8px; border-radius: 14px; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.12); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06); }
-      .home-page .home-post .post-feedback-overlay:not(.has-comment) { display: inline-block; padding: 0 10px; }
-      .home-page .home-post .post-feedback-overlay .social-reaction-actions { position: static !important; display: block !important; width: 100% !important; height: auto !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; border: 0 !important; background: transparent !important; }
-      .home-page .home-post .post-feedback-overlay.has-comment .social-reaction-actions { margin-bottom: 6px !important; border-bottom: 1px solid rgba(255, 211, 107, 0.25) !important; }
-      .home-page .home-post .post-feedback-overlay .social-reactions-button { display: flex !important; align-items: center !important; justify-content: space-between !important; gap: 8px !important; width: 100% !important; min-height: 34px !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important; background: transparent !important; color: #ffd36b !important; font-size: 13px !important; font-weight: 800 !important; line-height: 1.2 !important; text-shadow: none !important; }
-      .home-page .home-post .post-feedback-overlay .social-reactions-button > .social-feedback-title { display: inline-flex; align-items: center; gap: 6px; font-size: 13px !important; line-height: 1.2 !important; }
-      .home-page .home-post .post-feedback-overlay .social-reaction-emoji { font-size: 14px !important; line-height: 1 !important; }
-      .home-page .home-post .post-feedback-overlay .social-reactions-button small { display: grid !important; place-items: center !important; min-width: 22px; height: 22px; padding: 0 6px !important; box-sizing: border-box; border-radius: 999px !important; background: #ffd23f !important; color: #1a1200 !important; font-size: 11.5px !important; font-weight: 900 !important; }
-
+      /* Social Feedback: a small glass card centred near the bottom, like a movie subtitle */
+      .home-page .home-post .post-feedback-overlay { position: absolute; z-index: 6; left: 50%; bottom: 14px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); box-sizing: border-box; padding: 6px 14px 8px; border-radius: 14px; text-align: center; background: rgba(10, 14, 28, 0.42); -webkit-backdrop-filter: blur(10px) saturate(1.2); backdrop-filter: blur(10px) saturate(1.2); border: 1px solid rgba(255, 255, 255, 0.18); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3); }
+      .home-page .home-post .post-media-frame.has-video .post-feedback-overlay { bottom: 54px; }
+      .home-page .home-post .post-feedback-overlay:not(.has-comment) { padding: 2px 12px; }
+      .home-page .home-post .post-feedback-overlay .social-reaction-actions { position: static !important; display: block !important; width: auto !important; height: auto !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; border: 0 !important; background: transparent !important; }
+      .home-page .home-post .post-feedback-overlay .social-reactions-button { display: inline-flex !important; align-items: center !important; justify-content: center !important; gap: 6px !important; width: auto !important; min-height: 28px !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important; background: transparent !important; color: #ffd36b !important; font-size: 11.5px !important; font-weight: 700 !important; letter-spacing: 0.02em; line-height: 1.2 !important; text-shadow: none !important; }
+      .home-page .home-post .post-feedback-overlay .social-reactions-button > .social-feedback-title { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px !important; line-height: 1.2 !important; }
+      .home-page .home-post .post-feedback-overlay .social-reaction-emoji { font-size: 12px !important; line-height: 1 !important; }
+      .home-page .home-post .post-feedback-overlay .social-reactions-button small { display: grid !important; place-items: center !important; min-width: 18px; height: 18px; padding: 0 5px !important; box-sizing: border-box; border-radius: 999px !important; background: #ffd23f !important; color: #1a1200 !important; font-size: 10.5px !important; font-weight: 900 !important; }
       .home-page .home-post .post-feedback-overlay .post-replies-chat { position: static !important; display: block; flex: none !important; height: auto !important; min-height: 0 !important; max-height: none !important; margin: 0 !important; padding: 0 !important; border: 0 !important; background: transparent !important; overflow: visible !important; }
-      .home-page .home-post .post-feedback-overlay .rotating-comment { display: grid !important; grid-template-columns: 30px minmax(0, 1fr) !important; column-gap: 8px !important; row-gap: 3px !important; align-items: center !important; height: auto !important; min-height: 0 !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important; }
-      .home-page .home-post .post-feedback-overlay .comment-avatar-zoom { grid-column: 1 !important; grid-row: 1 !important; width: 30px !important; height: 30px !important; min-width: 30px !important; min-height: 30px !important; flex: none !important; padding: 0 !important; overflow: hidden !important; border: 0 !important; border-radius: 50% !important; box-shadow: none !important; outline: 0 !important; background: transparent !important; }
+      .home-page .home-post .post-feedback-overlay .rotating-comment { display: flex !important; flex-wrap: wrap !important; justify-content: center !important; align-items: center !important; gap: 3px 6px !important; height: auto !important; min-height: 0 !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important; }
+      .home-page .home-post .post-feedback-overlay .comment-avatar-zoom { width: 22px !important; height: 22px !important; min-width: 22px !important; min-height: 22px !important; flex: none !important; padding: 0 !important; overflow: hidden !important; border: 0 !important; border-radius: 50% !important; box-shadow: none !important; outline: 0 !important; background: transparent !important; }
       .home-page .home-post .post-feedback-overlay .comment-avatar-zoom .comment-avatar { display: block !important; width: 100% !important; height: 100% !important; object-fit: cover !important; border: 0 !important; border-radius: 50% !important; box-shadow: none !important; }
-      .home-page .home-post .post-feedback-overlay .comment-avatar-zoom.is-flag { background: rgba(255, 255, 255, 0.08) !important; }
-      .home-page .home-post .post-feedback-overlay .comment-flag-avatar { font-size: 17px; }
+      .home-page .home-post .post-feedback-overlay .comment-avatar-zoom.is-flag { background: rgba(255, 255, 255, 0.1) !important; }
+      .home-page .home-post .post-feedback-overlay .comment-flag-avatar { font-size: 13px; }
       .home-page .home-post .post-feedback-overlay .comment-copy { display: contents !important; }
-      .home-page .home-post .post-feedback-overlay .comment-author-row { grid-column: 2 !important; grid-row: 1 !important; display: flex !important; align-items: center !important; gap: 5px !important; min-width: 0; margin: 0 !important; }
-      .home-page .home-post .post-feedback-overlay .comment-author-row strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #fff !important; font-size: 13px !important; font-weight: 800 !important; }
-      .home-page .home-post .post-feedback-overlay .comment-country-flag { font-size: 13px !important; }
-      .home-page .home-post .post-feedback-overlay .comment-when { color: #9fb5d3 !important; font-size: 11px !important; }
-      .home-page .home-post .post-feedback-overlay .comment-copy p { grid-column: 1 / -1 !important; display: -webkit-box !important; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden !important; margin: 0 !important; color: #e9f0fb !important; font-size: 13px !important; line-height: 1.45 !important; white-space: pre-line; text-align: left !important; }
+      .home-page .home-post .post-feedback-overlay .comment-author-row { display: inline-flex !important; align-items: center !important; gap: 4px !important; min-width: 0; margin: 0 !important; }
+      .home-page .home-post .post-feedback-overlay .comment-author-row strong { color: #fff !important; font-size: 12.5px !important; font-weight: 700 !important; }
+      .home-page .home-post .post-feedback-overlay .comment-country-flag { font-size: 12px !important; }
+      .home-page .home-post .post-feedback-overlay .comment-when { color: #c3cfe4 !important; font-size: 11px !important; }
+      .home-page .home-post .post-feedback-overlay .comment-copy p { flex: 1 0 100% !important; display: -webkit-box !important; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden !important; margin: 0 !important; color: #fff !important; font-size: 15px !important; font-weight: 500 !important; line-height: 1.4 !important; white-space: pre-line; text-align: center !important; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7); }
       .home-page .home-post .post-feedback-overlay .comment-copy .tagline-toggle-button { display: none !important; }
+      @media (prefers-reduced-transparency: reduce) { .home-page .home-post .post-feedback-overlay { background: rgba(10, 14, 28, 0.85); -webkit-backdrop-filter: none; backdrop-filter: none; } }
 
 
       /* the reply form is a bottom sheet: it can never be cut off, and Send/Back stay in reach */
