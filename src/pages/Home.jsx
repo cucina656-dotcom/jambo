@@ -2782,6 +2782,7 @@ const ServicePost = memo(function ServicePost({
   const [replyFlag, setReplyFlag] = useState("🇷🇼");
   const [replyMessage, setReplyMessage] = useState("");
   const [replyPhoto, setReplyPhoto] = useState(null);
+  const [replySeconds, setReplySeconds] = useState(5);
   const [replySending, setReplySending] = useState(false);
   const [replyError, setReplyError] = useState("");
   const [saved, setSaved] = useState(() => {
@@ -2813,10 +2814,14 @@ const ServicePost = memo(function ServicePost({
 
   useEffect(() => {
     setCommentIndex(0);
+  }, [postId, comments.length]);
+  useEffect(() => {
     if (comments.length < 2 || rotationPaused) return undefined;
-    const timer = window.setInterval(() => { setCommentIndex((current) => (current + 1) % comments.length); setReplyExpanded(false); }, 5500);
-    return () => window.clearInterval(timer);
-  }, [postId, comments.length, rotationPaused]);
+    const current = comments[commentIndex % comments.length];
+    const seconds = Math.min(10, Math.max(1, Number(current?.display_seconds) || 5));
+    const timer = window.setTimeout(() => { setCommentIndex((value) => (value + 1) % comments.length); setReplyExpanded(false); }, seconds * 1000);
+    return () => window.clearTimeout(timer);
+  }, [postId, comments, commentIndex, rotationPaused]);
 
   const handleMediaLoad = useCallback((event) => {
     const element = event.currentTarget;
@@ -2849,20 +2854,21 @@ const ServicePost = memo(function ServicePost({
       form.append("name", name);
       form.append("country_flag", replyFlag);
       form.append("comment", message);
+      form.append("display_seconds", String(replySeconds));
       if (replyPhoto) form.append("profile_image", replyPhoto);
       const response = await fetch(`${API_URL}/api/home/comment`, { method: "POST", body: form });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !data.success) throw new Error(data.error || data.message || `Reply failed (${response.status}).`);
       const savedReply = data.comment || {
         id: `local-${Date.now()}`, post_id: postId, commenter_name: name,
-        country_flag: replyFlag, comment: message, profile_image_url: ""
+        country_flag: replyFlag, comment: message, profile_image_url: "", display_seconds: replySeconds
       };
       setComments((current) => [savedReply, ...current]);
       setCommentIndex(0);
       setReplyMessage(""); setReplyPhoto(null); setReplyStep(0); setReplyOpen(false);
     } catch (error) { setReplyError(error.message || "Could not send your reply. Please try again."); }
     finally { setReplySending(false); }
-  }, [postId, replyName, replyFlag, replyMessage, replyPhoto]);
+  }, [postId, replyName, replyFlag, replyMessage, replyPhoto, replySeconds]);
   const activeComment = comments.length ? comments[commentIndex % comments.length] : null;
   const commentText = activeComment?.text_content || activeComment?.comment || activeComment?.body || activeComment?.text || "";
   const commentName = activeComment?.commenter_name || activeComment?.full_name || activeComment?.name || activeComment?.author_name || "Gwamo member";
@@ -2889,14 +2895,6 @@ const ServicePost = memo(function ServicePost({
   return (
     <article ref={postRefCallback} data-index={index} className="home-post service-reel-card" data-post-id={postId}>
       <div className="post-date-row"><Clock size={15} aria-hidden="true" /><time dateTime={dateValue || undefined}>{postDate}</time></div>
-      <div className={`post-media-frame ${aspectClass}`} ref={mediaRef}>
-        {isImage ? (
-          <img className="home-media" src={mediaUrl} alt={title || "Gwamo post media"} loading="lazy" onLoad={handleMediaLoad} onError={(event) => { event.currentTarget.onerror = null; event.currentTarget.src = IMAGE_FALLBACK_SRC; }} />
-        ) : isVideo ? (
-          <video className="home-media" src={mediaUrl} controls playsInline preload="metadata" ref={videoRefCallback} onLoadedMetadata={handleMediaLoad} />
-        ) : (
-          <iframe className="home-media post-embed-media" src={getEmbedUrl(mediaUrl)} title={title || "Gwamo media"} loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen />
-        )}
       <div className="post-actions-row social-reaction-actions" aria-label="Social feedback">
         <button
           type="button"
@@ -2908,7 +2906,15 @@ const ServicePost = memo(function ServicePost({
           <span>{replyOpen ? "Close Social Feedback" : commentCount > 0 ? "Social Feedback" : "Add feedback"}</span>
           {commentCount > 0 && <small>{formatCount(commentCount)}</small>}
         </button>
-        </div>
+      </div>
+      <div className={`post-media-frame ${aspectClass}`} ref={mediaRef}>
+        {isImage ? (
+          <img className="home-media" src={mediaUrl} alt={title || "Gwamo post media"} loading="lazy" onLoad={handleMediaLoad} onError={(event) => { event.currentTarget.onerror = null; event.currentTarget.src = IMAGE_FALLBACK_SRC; }} />
+        ) : isVideo ? (
+          <video className="home-media" src={mediaUrl} controls playsInline preload="metadata" ref={videoRefCallback} onLoadedMetadata={handleMediaLoad} />
+        ) : (
+          <iframe className="home-media post-embed-media" src={getEmbedUrl(mediaUrl)} title={title || "Gwamo media"} loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen />
+        )}
       </div>
       {(title || description) && (
         <div className="post-content-block">
@@ -3474,6 +3480,43 @@ const ServicePost = memo(function ServicePost({
 .home-post .post-replies-chat:not(:has(.rotating-comment)){
   display:none!important;
 }
+/* New order: date, Social Feedback, media, description, comments */
+.home-post .social-reaction-actions{
+  order:1!important;
+  position:static!important;
+  width:100%!important;
+  height:auto!important;
+  min-height:44px!important;
+  padding:0 14px 6px!important;
+  justify-content:flex-start!important;
+  border:0!important;
+  background:transparent!important;
+}
+.home-post .post-content-block{
+  order:3!important;
+  padding:10px 14px 12px!important;
+}
+.home-post .post-replies-chat{order:4!important}
+.home-post .post-reply-chat-form{order:5!important}
+/* Comment avatar sits beside the name + flag; the message runs full width below */
+.home-post .post-replies-chat .rotating-comment{
+  display:grid!important;
+  grid-template-columns:42px minmax(0,1fr)!important;
+  column-gap:10px!important;
+  row-gap:6px!important;
+  align-items:center!important;
+}
+.home-post .post-replies-chat .comment-avatar-zoom{grid-column:1!important;grid-row:1!important;align-self:center!important}
+.home-post .post-replies-chat .comment-copy{display:contents!important}
+.home-post .post-replies-chat .comment-author-row{grid-column:2!important;grid-row:1!important;margin:0!important;min-width:0}
+.home-post .post-replies-chat .comment-copy p,
+.home-post .post-replies-chat .comment-copy .tagline-toggle-button{grid-column:1 / -1!important}
+/* Seconds picker in the reply form */
+.reply-seconds-field{display:flex;flex-direction:column;gap:6px;margin:4px 0 2px;padding:10px 12px;border:1px solid rgba(255,211,107,.28);border-radius:12px;background:rgba(255,190,55,.06)}
+.reply-seconds-field label{display:flex;align-items:center;justify-content:space-between;gap:10px;color:#dfe8f8;font-size:13px;font-weight:600}
+.reply-seconds-field strong{flex:0 0 auto;color:#ffd36b;font-size:15px}
+.reply-seconds-field input[type="range"]{width:100%;accent-color:#ffd36b;min-height:32px}
+.reply-seconds-scale{display:flex;justify-content:space-between;color:#9fb5d3;font-size:11px}
 
       `}</style>
       <section className="post-replies-chat" aria-label="Replies" hidden={!activeComment}>
@@ -3577,6 +3620,22 @@ const ServicePost = memo(function ServicePost({
               <div className="reply-bot-bubble">Now write your reply. Your message will appear with this post.</div>
               <textarea aria-label="Your reply" autoFocus value={replyMessage} onChange={(event) => setReplyMessage(event.target.value)} placeholder="Write your message..." maxLength={500} rows={4} />
               <div className="reply-message-meta">{replyMessage.length}/500</div>
+              <div className="reply-seconds-field">
+                <label htmlFor={`reply-seconds-${postId}`}>
+                  <span>How long should your feedback stay on screen?</span>
+                  <strong>{replySeconds} sec</strong>
+                </label>
+                <input
+                  id={`reply-seconds-${postId}`}
+                  type="range"
+                  min="1"
+                  max="10"
+                  step="1"
+                  value={replySeconds}
+                  onChange={(event) => setReplySeconds(Number(event.target.value))}
+                />
+                <div className="reply-seconds-scale" aria-hidden="true"><span>1 sec</span><span>10 sec</span></div>
+              </div>
               <div className="reply-chat-buttons">
                 <button type="button" className="reply-back-button" onClick={() => setReplyStep(2)}>Back</button>
                 <button type="submit" disabled={replySending || !replyMessage.trim()}>{replySending ? "Sending..." : "Send reply"} <span>➤</span></button>
@@ -3619,13 +3678,13 @@ const ServiceEditorModal = memo(({
 
         <div className="form-section">
           <div className="section-heading">Your post</div>
-          <label htmlFor="field-post-headline">Title (Optional)</label>
+          <label htmlFor="field-post-headline">Name (Optional)</label>
           <input
             id="field-post-headline"
             type="text"
             value={postHeadline}
             onChange={(event) => setPostHeadline(event.target.value)}
-            placeholder="Give your post a title"
+            placeholder="Give your post a name"
             maxLength={140}
           />
           <label htmlFor="field-description">Description</label>
