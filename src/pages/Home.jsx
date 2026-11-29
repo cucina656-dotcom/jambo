@@ -1641,7 +1641,7 @@ function Home() {
         </main>
         {hasMore && (
           <div className="load-more-wrap">
-            <button type="button" className="load-more-button" onClick={loadMorePosts} disabled={loadingMore}>{loadingMore ? "Loading..." : "Load more services"}</button>
+            <button type="button" className="load-more-button" onClick={loadMorePosts} disabled={loadingMore}>{loadingMore ? "Loading..." : "Load more feed"}</button>
           </div>
         )}
       </>
