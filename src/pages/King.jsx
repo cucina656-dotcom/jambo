@@ -5,7 +5,7 @@ const TYPES = [
   ["love", "Make Friends", "Friend profiles and matching"],
   ["walk", "Walk Together", "Walks and people interested"],
   ["money", "Make Money Together", "Missions and Mission Rooms"],
-  ["voice", "Open Conversation", "Live voice room: remove, block and delete visitors"],
+  ["voice", "Open Conversation", "Live voice rooms: manage rooms, stop talking, remove, block and delete visitors"],
 ];
 const ITEM_STATUSES = ["active", "paused", "matched", "closed", "hidden"];
 const ROOM_STATUSES = ["team_forming", "talking", "ready_to_meet", "meeting_planned", "closed"];
@@ -80,6 +80,116 @@ const BLOCK_DURATIONS = [
   ["720", "30 days"],
 ];
 const KIND_LABEL = { visitor: "device", phone: "phone number", network: "network" };
+const MUTE_DURATIONS = [
+  ["10", "10 minutes"],
+  ["60", "1 hour"],
+  ["1440", "24 hours"],
+  ["10080", "7 days"],
+  ["", "Until I allow it again"],
+];
+
+// ---- Interest rooms: add, rename, reorder, close/reopen, delete ----
+function VoiceRoomsManager({ pin }) {
+  const [rooms, setRooms] = useState([]);
+  const [drafts, setDrafts] = useState({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [newRoom, setNewRoom] = useState({ name: "", emoji: "" });
+
+  async function load() {
+    setBusy(true); setError("");
+    try {
+      const data = await kingApi("/api/king/voice/rooms", pin);
+      const list = data.rooms || [];
+      setRooms(list);
+      setDrafts(Object.fromEntries(list.map((r) => [r.slug, { name: r.name, emoji: r.emoji, sort_order: r.sort_order, active: r.active }])));
+    } catch (err) { setError(err.message || "Could not load rooms."); }
+    finally { setBusy(false); }
+  }
+  useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
+
+  const setDraft = (slug, key, value) => setDrafts((d) => ({ ...d, [slug]: { ...(d[slug] || {}), [key]: value } }));
+
+  async function save(slug, extra = {}) {
+    const d = { ...(drafts[slug] || {}), ...extra };
+    setBusy(true); setError(""); setNotice("");
+    try {
+      await kingApi("/api/king/voice/rooms/save", pin, { method: "POST", body: JSON.stringify({ slug, name: d.name, emoji: d.emoji, sort_order: Number(d.sort_order), active: d.active }) });
+      setNotice("Room saved.");
+      await load();
+    } catch (err) { setError(err.message || "Could not save the room."); setBusy(false); }
+  }
+
+  async function add(event) {
+    event.preventDefault();
+    if (newRoom.name.trim().length < 2) { setError("Give the new room a name."); return; }
+    setBusy(true); setError(""); setNotice("");
+    try {
+      await kingApi("/api/king/voice/rooms/save", pin, { method: "POST", body: JSON.stringify({ name: newRoom.name, emoji: newRoom.emoji }) });
+      setNewRoom({ name: "", emoji: "" });
+      setNotice("Room added.");
+      await load();
+    } catch (err) { setError(err.message || "Could not add the room."); setBusy(false); }
+  }
+
+  async function remove(room) {
+    if (!window.confirm(`Delete the ${room.name} room? Its ${room.media_count} media file(s) are deleted too, and anyone inside is moved out.`)) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const data = await kingApi("/api/king/voice/rooms/delete", pin, { method: "POST", body: JSON.stringify({ slug: room.slug }) });
+      setNotice(data.message || "Room deleted.");
+      await load();
+    } catch (err) { setError(err.message || "Could not delete the room."); setBusy(false); }
+  }
+
+  return (
+    <div className="roomsDesk">
+      <p className="vRules">
+        Visitors pick a room before they join. Each room has its own people and its own background media (added on the Live page with the media PIN).
+        <b> Close</b> hides a room from visitors without losing its media. The order number decides where a room appears when rooms have the same number of people.
+      </p>
+      <form className="roomAdd" onSubmit={add}>
+        <input value={newRoom.emoji} maxLength={4} onChange={(e) => setNewRoom({ ...newRoom, emoji: e.target.value })} placeholder="Emoji" aria-label="New room emoji" />
+        <input value={newRoom.name} maxLength={40} onChange={(e) => setNewRoom({ ...newRoom, name: e.target.value })} placeholder="New room name, e.g. Fashion" aria-label="New room name" />
+        <button className="primary" disabled={busy}>Add room</button>
+      </form>
+      {error && <div className="alert error">{error}</div>}
+      {notice && <div className="alert notice">{notice}</div>}
+      <div className="roomList">
+        {!busy && !rooms.length && <div className="empty">No rooms yet.</div>}
+        {rooms.map((room) => {
+          const d = drafts[room.slug] || {};
+          return (
+            <article className={`card roomCard${room.active ? "" : " isClosed"}`} key={room.slug}>
+              <div className="roomTop">
+                <span className="roomEmoji" aria-hidden="true">{d.emoji || "\u{1F4AC}"}</span>
+                <div>
+                  <h3>{room.name}</h3>
+                  <p>{room.count} in the room now | {room.media_count} media{room.active ? "" : " | closed"}</p>
+                </div>
+              </div>
+              <div className="roomFields">
+                <label>Emoji<input value={d.emoji ?? ""} maxLength={4} onChange={(e) => setDraft(room.slug, "emoji", e.target.value)} /></label>
+                <label>Name<input value={d.name ?? ""} maxLength={40} onChange={(e) => setDraft(room.slug, "name", e.target.value)} /></label>
+                <label>Order<input type="number" min="0" value={d.sort_order ?? 0} onChange={(e) => setDraft(room.slug, "sort_order", e.target.value)} /></label>
+              </div>
+              <div className="actions">
+                <button className="primary" disabled={busy} onClick={() => save(room.slug)}>Save</button>
+                {!room.is_general && (
+                  room.active
+                    ? <button disabled={busy} onClick={() => save(room.slug, { active: false })}>Close room</button>
+                    : <button disabled={busy} onClick={() => save(room.slug, { active: true })}>Reopen room</button>
+                )}
+                {!room.is_general && <button className="danger" disabled={busy} onClick={() => remove(room)}>Delete</button>}
+              </div>
+            </article>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
 function VoiceAvatar({ url, flag }) {
   return url ? (
@@ -102,7 +212,7 @@ function VoiceBlockedNote({ blocked }) {
   );
 }
 
-function VoiceModeration({ voice, filter, setFilter, search, busy, onAct }) {
+function VoiceModeration({ voice, filter, setFilter, search, busy, onAct, pin }) {
   const query = search.trim().toLowerCase();
   const blocks = (voice.blocks || []).filter(
     (b) =>
@@ -114,6 +224,7 @@ function VoiceModeration({ voice, filter, setFilter, search, busy, onAct }) {
     ["all", "All visitors"],
     ["online", `In room (${online})`],
     ["blocked", `Blocked (${voice.blockedTotal || 0})`],
+    ["rooms", "Rooms"],
   ];
 
   return (
@@ -143,12 +254,15 @@ function VoiceModeration({ voice, filter, setFilter, search, busy, onAct }) {
       </div>
 
       <p className="vRules">
-        <b>Remove</b> only kicks someone out of the live room. <b>Block</b> removes them and stops them
+        <b>Stop talking</b> turns their mic off but lets them stay and listen, even if they rejoin.
+        <b> Remove</b> only kicks someone out of the live room. <b>Block</b> removes them and stops them
         rejoining from the same device or phone number. <b>Delete</b> erases their stored profile
         (name, phone, photo) and does not unblock anyone.
       </p>
 
-      {filter === "blocked" ? (
+      {filter === "rooms" ? (
+        <VoiceRoomsManager pin={pin} />
+      ) : filter === "blocked" ? (
         <div className="vList">
           {!busy && !blocks.length && <div className="empty">No blocked visitors.</div>}
           {blocks.map((b) => (
@@ -188,11 +302,19 @@ function VoiceModeration({ voice, filter, setFilter, search, busy, onAct }) {
                   <h3>{v.username || "Unnamed"}</h3>
                   <p>{v.phone || "No stored phone"} {v.flag ? ` ${v.flag}` : ""}</p>
                 </div>
-                <span className={`status ${v.blocked ? "hidden" : v.online ? "active" : ""}`}>
-                  {v.blocked ? "Blocked" : v.online ? (v.mic_on ? "In room - mic on" : "In room") : "Offline"}
+                <span className={`status ${v.blocked ? "hidden" : v.speak_locked ? "paused" : v.online ? "active" : ""}`}>
+                  {v.blocked ? "Blocked" : v.online ? (v.speak_locked ? "In room - mic paused" : v.mic_on ? "In room - mic on" : "In room") : v.speak_locked ? "Mic paused" : "Offline"}
                 </span>
               </div>
               <VoiceBlockedNote blocked={v.blocked} />
+              {v.speak_locked && (
+                <div className="vPaused">
+                  <b>Stopped from talking</b>{" "}
+                  {v.speak_locked.expires_at ? `until ${fmtTime(v.speak_locked.expires_at)}` : "until you allow it"}
+                  {v.speak_locked.reason ? ` - ${v.speak_locked.reason}` : ""}
+                </div>
+              )}
+              {v.online && v.room && <div className="vMeta"><span>Room</span><b>{v.room.emoji} {v.room.name}</b></div>}
               <div className="vMeta"><span>Visitor ID</span><code className="vid">{v.visitor_id || "not registered"}</code></div>
               <div className="vMeta"><span>{v.online ? "Joined room" : "Last seen"}</span><b>{fmtTime(v.online ? v.joined_at : v.last_seen_at)}</b></div>
               <div className="vMeta"><span>First seen / joins</span><b>{fmtTime(v.first_seen_at)} / {v.join_count}</b></div>
@@ -200,6 +322,11 @@ function VoiceModeration({ voice, filter, setFilter, search, busy, onAct }) {
                 <div className="vMeta"><span>Network</span><b>shared with {v.network_shared_with} other visitor{v.network_shared_with === 1 ? "" : "s"}</b></div>
               )}
               <div className="actions">
+                {v.speak_locked ? (
+                  <button className="primary" disabled={busy || !v.visitor_id} onClick={() => onAct("unmute", v)}>Allow talking</button>
+                ) : (
+                  <button className="warn" disabled={busy || !v.visitor_id} onClick={() => onAct("mute", v)}>Stop talking</button>
+                )}
                 <button disabled={busy || !v.online} onClick={() => onAct("remove", v)}>Remove</button>
                 {v.blocked ? (
                   <button className="primary" disabled={busy || !v.visitor_id} onClick={() => onAct("unblock", v)}>Unblock</button>
@@ -232,6 +359,30 @@ function VoiceDialog({ dialog, form, setForm, busy, error, onCancel, onConfirm }
           <>
             <h2>Remove {name} from the room?</h2>
             <p className="muted">They are disconnected now but can rejoin straight away. Use Block to stop that.</p>
+          </>
+        )}
+
+        {dialog.kind === "mute" && (
+          <>
+            <h2>Stop {name} from talking</h2>
+            <p className="muted">
+              Their mic is turned off right away. They can stay in the room and listen, and it stays off if they leave and rejoin.
+            </p>
+            <label className="vField">Reason (only King sees this)
+              <input value={form.reason} maxLength={200} onChange={(e) => setForm({ ...form, reason: e.target.value })} placeholder="e.g. insulting other people" />
+            </label>
+            <label className="vField">For how long
+              <select value={form.minutes} onChange={(e) => setForm({ ...form, minutes: e.target.value })}>
+                {MUTE_DURATIONS.map(([val, label]) => <option key={label} value={val}>{label}</option>)}
+              </select>
+            </label>
+          </>
+        )}
+
+        {dialog.kind === "unmute" && (
+          <>
+            <h2>Let {name} talk again?</h2>
+            <p className="muted">Their mic button works again straight away.</p>
           </>
         )}
 
@@ -292,11 +443,11 @@ function VoiceDialog({ dialog, form, setForm, busy, error, onCancel, onConfirm }
         <div className="actions vDialogActions">
           <button onClick={onCancel} disabled={busy}>Cancel</button>
           <button
-            className={dialog.kind === "unblock" ? "primary" : "danger"}
+            className={dialog.kind === "unblock" || dialog.kind === "unmute" ? "primary" : "danger"}
             disabled={busy || (dialog.kind === "delete" && !confirmOk)}
             onClick={onConfirm}
           >
-            {busy ? "Working..." : { remove: "Remove from room", block: "Block visitor", unblock: "Unblock", delete: "Delete permanently" }[dialog.kind]}
+            {busy ? "Working..." : { remove: "Remove from room", block: "Block visitor", unblock: "Unblock", delete: "Delete permanently", mute: "Stop talking", unmute: "Allow talking" }[dialog.kind]}
           </button>
         </div>
       </section>
@@ -321,7 +472,7 @@ export default function King() {
   const [voice, setVoice] = useState({ visitors: [], blocks: [], room: null, blockedTotal: 0 });
   const [voiceFilter, setVoiceFilter] = useState("all");
   const [voiceDialog, setVoiceDialog] = useState(null);
-  const [voiceForm, setVoiceForm] = useState({ reason: "", hours: "", network: false, confirm: "", dropBlock: false });
+  const [voiceForm, setVoiceForm] = useState({ reason: "", hours: "", minutes: "60", network: false, confirm: "", dropBlock: false });
   const [matchForm, setMatchForm] = useState({
     a: "",
     b: "",
@@ -426,6 +577,7 @@ export default function King() {
   }
 
   async function loadVoice(filter = voiceFilter, query = search) {
+    if (filter === "rooms") return {};
     if (filter === "blocked") {
       const data = await kingApi("/api/king/voice/blocks", pin);
       return { blocks: data.blocks || [] };
@@ -449,7 +601,7 @@ export default function King() {
   function openVoiceDialog(kind, visitor) {
     setError("");
     setNotice("");
-    setVoiceForm({ reason: "", hours: "", network: false, confirm: "", dropBlock: false });
+    setVoiceForm({ reason: "", hours: "", minutes: "60", network: false, confirm: "", dropBlock: false });
     setVoiceDialog({ kind, visitor });
   }
 
@@ -463,6 +615,10 @@ export default function King() {
       body.reason = voiceForm.reason;
       body.hours = voiceForm.hours ? Number(voiceForm.hours) : null;
       body.block_network = voiceForm.network;
+    }
+    if (kind === "mute") {
+      body.reason = voiceForm.reason;
+      body.minutes = voiceForm.minutes ? Number(voiceForm.minutes) : null;
     }
     if (kind === "delete") {
       body.confirm = voiceForm.confirm;
@@ -799,8 +955,8 @@ export default function King() {
           members/messages and move the room progress.
         </span>
         <span>
-          <strong>Open Conversation:</strong> remove or block people who
-          misbehave in the live voice room; Delete erases their stored profile.
+          <strong>Open Conversation:</strong> manage interest rooms in the Rooms
+          tab; Stop talking, remove or block people who misbehave; Delete erases their stored profile.
         </span>
       </section>
 
@@ -832,6 +988,7 @@ export default function King() {
           search={search}
           busy={busy}
           onAct={openVoiceDialog}
+          pin={pin}
         />
       )}
 
@@ -1397,8 +1554,23 @@ const CSS = `
 .vNetwork input{margin-top:3px}
 .vNetwork small{display:block;margin-top:4px;color:#e6c46e}
 .vDialogActions{margin-top:18px;justify-content:flex-end}
+.king .warn{background:#2c2410;border-color:#6b5520;color:#ffd98a}
+.status.paused{background:#34280e;color:#ffd97a}
+.vPaused{padding:9px 11px;border-radius:10px;background:#2c2410;border:1px solid #6b5520;color:#ffe2a6;font-size:13px}
+.roomsDesk{display:grid;gap:14px}
+.roomAdd{display:grid;grid-template-columns:90px 1fr auto;gap:10px}
+.roomList{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.roomCard{display:grid;gap:12px}
+.roomCard.isClosed{opacity:.62}
+.roomTop{display:flex;align-items:center;gap:12px}
+.roomTop h3{margin:0 0 3px;font-size:18px}
+.roomTop p{margin:0;color:#94a3b8;font-size:13px}
+.roomEmoji{width:46px;height:46px;display:grid;place-items:center;border-radius:14px;background:#101827;font-size:24px}
+.roomFields{display:grid;grid-template-columns:90px 1fr 90px;gap:10px}
+.roomFields label{display:grid;gap:6px;color:#9aa8ba;font-size:12px;font-weight:700}
 @media(max-width:1050px){
   .vList{grid-template-columns:1fr}
+  .roomList{grid-template-columns:1fr}
   .stats{grid-template-columns:repeat(2,1fr)}
   .grid{grid-template-columns:1fr}
   .matchDesk form{grid-template-columns:1fr 1fr}
@@ -1406,6 +1578,9 @@ const CSS = `
 }
 @media(max-width:700px){
   .vMeta{grid-template-columns:1fr;gap:2px}
+  .roomAdd{grid-template-columns:70px 1fr}
+  .roomAdd .primary{grid-column:1/-1}
+  .roomFields{grid-template-columns:70px 1fr 70px}
   .vHead{align-items:flex-start}
   .king{padding:16px}
   .topbar{align-items:flex-start}

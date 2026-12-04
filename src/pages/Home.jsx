@@ -1641,7 +1641,7 @@ function Home() {
         </main>
         {hasMore && (
           <div className="load-more-wrap">
-            <button type="button" className="load-more-button" onClick={loadMorePosts} disabled={loadingMore}>{loadingMore ? "Loading..." : "Load more feed"}</button>
+            <button type="button" className="load-more-button" onClick={loadMorePosts} disabled={loadingMore}>{loadingMore ? "Loading..." : "Load more services"}</button>
           </div>
         )}
       </>
@@ -1733,6 +1733,12 @@ FeedSkeleton.displayName = "FeedSkeleton";
 // detection all come from the LiveKit room; nothing here is hard-coded.
 // ==========================================================================
 const VOICE_PROFILE_KEY = "gwamo-voice-profile";
+const VOICE_ROOM_KEY = "gwamo-voice-room";
+const VOICE_FALLBACK_ROOM = { slug: "general", name: "General", emoji: "\u{1F30D}", count: 0, sort_order: 0 };
+// Busiest rooms first; rooms with the same number keep the order set in King.
+function voiceSortRooms(rooms) {
+  return [...(rooms || [])].sort((a, b) => (Number(b.count) || 0) - (Number(a.count) || 0) || (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0));
+}
 const VOICE_VISITOR_KEY = "gwamo-voice-visitor";
 // Shared music/video playlist (managed with the Romantic Stories PIN). Media is silenced while anyone speaks.
 const VOICE_MEDIA_LEVEL = 0.85;
@@ -2017,7 +2023,7 @@ function sheetFocusIn(e) {
   if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) setTimeout(() => { try { t.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (err) { /* ignore */ } }, 300);
 }
 
-function VoiceMediaAdmin({ items, onClose, onChanged }) {
+function VoiceMediaAdmin({ items, roomSlug, roomLabel, onClose, onChanged }) {
   const sheetVp = useSheetViewport();
   const [pin, setPin] = useState("");
   const [authed, setAuthed] = useState(false);
@@ -2073,6 +2079,7 @@ function VoiceMediaAdmin({ items, onClose, onChanged }) {
     const form = new FormData();
     form.append("file", file);
     form.append("name", name.trim());
+    form.append("room", roomSlug || "general");
     const xhr = new XMLHttpRequest();
     xhr.open("POST", `${API_URL}/api/voice/media`);
     xhr.setRequestHeader("X-Admin-Pin", pin.trim());
@@ -2102,7 +2109,7 @@ function VoiceMediaAdmin({ items, onClose, onChanged }) {
       <div className={`voice-sheet-backdrop${sheetVp && sheetVp.height < 430 ? " is-compact" : ""}`} style={sheetVp} onFocus={sheetFocusIn} onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
         <div className="voice-sheet" role="dialog" aria-modal="true" aria-label="Add media">
           <div className="voice-sheet-head">
-            <h2>{authed ? "Music & video" : "Add media"}</h2>
+            <h2>{authed ? `Music & video \u00b7 ${roomLabel || "this room"}` : `Add media \u00b7 ${roomLabel || "this room"}`}</h2>
             <button type="button" className="voice-sheet-close" aria-label="Close" onClick={onClose} disabled={busy}>{"\u2715"}</button>
           </div>
           <div className="voice-sheet-body">
@@ -2110,7 +2117,7 @@ function VoiceMediaAdmin({ items, onClose, onChanged }) {
               <form className="voice-form" onSubmit={verify}>
                 <label className="voice-label" htmlFor="vr-pin">Enter the PIN used for Romantic Stories media</label>
                 <input id="vr-pin" className="voice-input" type="password" inputMode="numeric" autoComplete="off" autoFocus value={pin} onChange={(e) => setPin(e.target.value)} placeholder="PIN" />
-                <p className="voice-privacy">Only people with this PIN can add or remove media for everyone.</p>
+                <p className="voice-privacy">Only people with this PIN can add or remove media. Each room has its own media.</p>
               </form>
             ) : (
               <div className="voice-form">
@@ -2121,7 +2128,7 @@ function VoiceMediaAdmin({ items, onClose, onChanged }) {
                 {busy && pct > 0 && <div className="vr-progress" aria-label="Upload progress"><span style={{ width: `${pct}%` }} /></div>}
                 {items.length > 0 && (
                   <div className="vr-media-list">
-                    <strong>Playing now ({items.length})</strong>
+                    <strong>Playing in {roomLabel || "this room"} ({items.length})</strong>
                     {items.map((it) => (
                       <div className="vr-media-row" key={it.id}>
                         <span aria-hidden="true">{it.kind === "video" ? "\u{1F3AC}" : "\u{1F3B5}"}</span>
@@ -2138,7 +2145,45 @@ function VoiceMediaAdmin({ items, onClose, onChanged }) {
           <div className="voice-sheet-foot">
             {!authed
               ? <button type="button" className="online-join-button" onClick={verify} disabled={busy}>{busy ? "Checking…" : "Continue"}</button>
-              : <button type="button" className="online-join-button" onClick={upload} disabled={busy || !file}>{busy ? (pct > 0 && pct < 100 ? `Uploading ${pct}%` : "Uploading…") : "Add to the room"}</button>}
+              : <button type="button" className="online-join-button" onClick={upload} disabled={busy || !file}>{busy ? (pct > 0 && pct < 100 ? `Uploading ${pct}%` : "Uploading…") : `Add to ${roomLabel || "the room"}`}</button>}
+          </div>
+        </div>
+      </div>
+    </VoicePortal>
+  );
+}
+
+// "Choose a room": every open interest room with how many people are talking in it.
+function VoiceRoomSheet({ rooms, current, total, live, onPick, onClose }) {
+  const sheetVp = useSheetViewport();
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  const sorted = voiceSortRooms(rooms);
+  return (
+    <VoicePortal>
+      <div className={`voice-sheet-backdrop${sheetVp && sheetVp.height < 430 ? " is-compact" : ""}`} style={sheetVp} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+        <div className="voice-sheet vr-room-sheet" role="dialog" aria-modal="true" aria-label="Choose a room">
+          <div className="voice-sheet-head">
+            <h2>Choose a room</h2>
+            <button type="button" className="voice-sheet-close" aria-label="Close" onClick={onClose}>{"\u2715"}</button>
+          </div>
+          <div className="voice-sheet-body">
+            <p className="vr-room-sheet-note">
+              {total} {total === 1 ? "person is" : "people are"} talking across all rooms.{live ? " Picking another room moves you there." : ""}
+            </p>
+            <div className="vr-room-grid">
+              {sorted.map((r) => (
+                <button type="button" key={r.slug} className={`vr-room-card${r.slug === current ? " is-current" : ""}`} onClick={() => onPick(r.slug)} aria-pressed={r.slug === current}>
+                  <span className="vr-room-emoji" aria-hidden="true">{r.emoji || "\u{1F4AC}"}</span>
+                  <span className="vr-room-name">{r.name}</span>
+                  <span className="vr-room-count">{r.count > 0 ? `${r.count} talking` : "Be the first"}</span>
+                  {r.slug === current && <span className="vr-room-here">{live ? "You're here" : "Selected"}</span>}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       </div>
@@ -2171,6 +2216,14 @@ function OnlineVoiceLanding() {
   const [mediaAdminOpen, setMediaAdminOpen] = useState(false);
   const [mediaFailed, setMediaFailed] = useState(false);
   const [noPicture, setNoPicture] = useState(false);
+  // Interest rooms
+  const [rooms, setRooms] = useState([]);
+  const [roomsTotal, setRoomsTotal] = useState(null);
+  const [roomSlug, setRoomSlug] = useState(() => { try { return localStorage.getItem(VOICE_ROOM_KEY) || "general"; } catch (e) { return "general"; } });
+  const roomSlugRef = useRef(roomSlug);
+  const [joinedRoom, setJoinedRoom] = useState(null);
+  const [roomSheetOpen, setRoomSheetOpen] = useState(false);
+  const [micLocked, setMicLocked] = useState(false); // an admin stopped this visitor from talking
   useEffect(() => {
     const root = document.documentElement;
     root.classList.add("vr-room-active");
@@ -2192,13 +2245,39 @@ function OnlineVoiceLanding() {
   const muted = me ? me.muted : true;
   const anySpeaking = participants.some((p) => p.speaking);
 
-  // ---- Real participant count + who is inside, before joining ----
+  // ---- Open rooms with live counts (refreshed while the page is visible) ----
+  useEffect(() => {
+    let stop = false;
+    const load = async () => {
+      if (document.hidden) return;
+      try {
+        const res = await fetch(`${API_URL}/api/voice/rooms`, { cache: "no-store" });
+        const data = await res.json();
+        if (!stop && data?.success && Array.isArray(data.rooms)) {
+          setRooms(data.rooms);
+          setRoomsTotal(Number(data.total) || 0);
+          // The saved room was closed or deleted: fall back to the first open room.
+          if (data.rooms.length && !data.rooms.some((r) => r.slug === roomSlugRef.current) && phase !== "live") {
+            const first = data.rooms[0].slug;
+            roomSlugRef.current = first;
+            setRoomSlug(first);
+          }
+        }
+      } catch (e) { /* offline: keep last numbers */ }
+    };
+    load();
+    const t = setInterval(load, phase === "live" ? 15000 : 8000);
+    return () => { stop = true; clearInterval(t); };
+  }, [phase]);
+
+  // ---- Who is inside the chosen room, before joining ----
   useEffect(() => {
     if (phase === "live") return undefined;
     let stop = false;
+    setRoomInfo((info) => ({ ...info, count: null, participants: [] }));
     const load = async () => {
       try {
-        const res = await fetch(`${API_URL}/api/voice/room`, { cache: "no-store" });
+        const res = await fetch(`${API_URL}/api/voice/room?room=${encodeURIComponent(roomSlug)}`, { cache: "no-store" });
         const data = await res.json();
         if (!stop && data?.success) setRoomInfo({ configured: data.configured !== false, count: data.count, participants: data.participants || [] });
       } catch (e) { /* offline: keep last numbers */ }
@@ -2206,7 +2285,12 @@ function OnlineVoiceLanding() {
     load();
     const t = setInterval(load, 8000);
     return () => { stop = true; clearInterval(t); };
-  }, [phase]);
+  }, [phase, roomSlug]);
+
+  useEffect(() => {
+    roomSlugRef.current = roomSlug;
+    try { localStorage.setItem(VOICE_ROOM_KEY, roomSlug); } catch (e) { /* private mode */ }
+  }, [roomSlug]);
 
   const teardown = useCallback(() => {
     const room = roomRef.current;
@@ -2248,7 +2332,7 @@ function OnlineVoiceLanding() {
     const res = await fetch(`${API_URL}/api/voice/join`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ phone: s.phone, username: s.username, photo_url: s.photoUrl || "", visitor_token: voiceReadVisitor() })
+      body: JSON.stringify({ phone: s.phone, username: s.username, photo_url: s.photoUrl || "", visitor_token: voiceReadVisitor(), room: roomSlugRef.current })
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data.success) {
@@ -2258,6 +2342,8 @@ function OnlineVoiceLanding() {
     }
     voiceWriteVisitor(data.visitor_token);
     profileRef.current = { username: data.profile.username, flag: data.profile.flag, avatar: data.profile.avatar };
+    if (data.room_info) setJoinedRoom(data.room_info);
+    setMicLocked(Boolean(data.speak_locked));
 
     const lk = await import("livekit-client");
     const { Room, RoomEvent, Track, DisconnectReason } = lk;
@@ -2289,6 +2375,14 @@ function OnlineVoiceLanding() {
       .on(RoomEvent.Reconnecting, () => setStatus("reconnecting"))
       .on(RoomEvent.Reconnected, () => { setStatus("connected"); sync(); })
       .on(RoomEvent.MediaDevicesError, (err) => setRoomError(voiceMicMessage(err)))
+      .on(RoomEvent.ParticipantPermissionsChanged || "participantPermissionsChanged", (prev, participant) => {
+        if (!participant || participant === room.localParticipant || participant.isLocal) {
+          const locked = room.localParticipant?.permissions ? room.localParticipant.permissions.canPublish === false : false;
+          setMicLocked(locked);
+          if (locked) setRoomError("");
+        }
+        sync();
+      })
       .on(RoomEvent.Disconnected, (reason) => {
         if (leavingRef.current || roomRef.current !== room) return;
         if (reason === DisconnectReason.PARTICIPANT_REMOVED) {
@@ -2301,6 +2395,7 @@ function OnlineVoiceLanding() {
       });
     roomRef.current = room;
     await room.connect(data.url, data.token);
+    if (room.localParticipant?.permissions) setMicLocked(room.localParticipant.permissions.canPublish === false);
     setStatus("connected");
     setNeedsAudioTap(!room.canPlaybackAudio);
     try { await room.startAudio(); } catch (e) { /* needs a tap; banner shown */ }
@@ -2396,6 +2491,7 @@ function OnlineVoiceLanding() {
   const toggleMic = async () => {
     const room = roomRef.current;
     if (!room || status !== "connected") return;
+    if (micLocked) { setRoomError("An admin has paused your mic. You can still listen."); return; }
     try {
       await room.localParticipant.setMicrophoneEnabled(muted);
       setRoomError("");
@@ -2428,14 +2524,41 @@ function OnlineVoiceLanding() {
 
   const switchUser = () => { setEditing(true); setFormError(""); };
 
+  // Pick a room. Before joining it only changes the preview; while live it moves you to the new room.
+  const pickRoom = async (slug) => {
+    setRoomSheetOpen(false);
+    if (!slug) return;
+    const already = slug === roomSlugRef.current;
+    roomSlugRef.current = slug;
+    setRoomSlug(slug);
+    if (phase !== "live" || already) return;
+    leavingRef.current = true;
+    teardown();
+    setParticipants([]);
+    setRoomError("");
+    leavingRef.current = false;
+    setPhase("connecting");
+    try {
+      await connectRoom();
+      setPhase("live");
+    } catch (e) {
+      teardown();
+      setPhase("entry");
+      setFormError(e?.message || "Could not join that room. Please try again.");
+    }
+  };
+
   // ---- Shared media list (video / music) ----
   const loadMedia = useCallback(async () => {
+    const slug = roomSlug;
     try {
-      const res = await fetch(`${API_URL}/api/voice/media`, { cache: "no-store" });
+      const res = await fetch(`${API_URL}/api/voice/media?room=${encodeURIComponent(slug)}`, { cache: "no-store" });
       const data = await res.json();
-      if (data?.success && Array.isArray(data.items)) setMediaItems(data.items);
+      if (data?.success && Array.isArray(data.items) && roomSlugRef.current === slug) setMediaItems(data.items);
     } catch (e) { /* offline: keep what we have */ }
-  }, []);
+  }, [roomSlug]);
+  // A new room shows its own media from the start.
+  useEffect(() => { setMediaItems([]); setMediaId(""); setMediaFailed(false); setNoPicture(false); }, [roomSlug]);
   useEffect(() => {
     loadMedia();
     const t = setInterval(() => { if (!document.hidden) loadMedia(); }, 45000);
@@ -2493,6 +2616,11 @@ function OnlineVoiceLanding() {
   const showWelcomeBack = phase !== "live" && !editing && hasSaved;
 
   const people = live ? participants : roomInfo.participants;
+  const roomFromList = rooms.find((r) => r.slug === roomSlug);
+  const currentRoom = roomFromList || (joinedRoom && joinedRoom.slug === roomSlug ? joinedRoom : null) || (roomSlug === "general" ? VOICE_FALLBACK_ROOM : { ...VOICE_FALLBACK_ROOM, slug: roomSlug, name: roomSlug });
+  const roomLabel = `${currentRoom.emoji ? `${currentRoom.emoji} ` : ""}${currentRoom.name}`;
+  const roomCount = live ? participants.length : (roomInfo.count ?? roomFromList?.count ?? null);
+  const roomChips = voiceSortRooms(rooms);
   const mediaIcon = currentMedia && currentMedia.kind === "video" ? "\u{1F3AC}" : "\u{1F3B5}";
 
   const entrySheet = (
@@ -2500,7 +2628,7 @@ function OnlineVoiceLanding() {
       <div className={`voice-sheet-backdrop${sheetVp && sheetVp.height < 430 ? " is-compact" : ""}`} style={sheetVp} onFocus={sheetFocusIn} onMouseDown={(e) => { if (e.target === e.currentTarget && phase !== "connecting") setAskOpen(false); }}>
         <div className="voice-entry voice-sheet" role="dialog" aria-modal="true" aria-label="Join the conversation">
           <div className="voice-sheet-head">
-            <h2>{showWelcomeBack ? "Welcome back" : "Join the conversation"}</h2>
+            <h2>{showWelcomeBack ? `Welcome back \u00b7 ${roomLabel}` : `Join ${roomLabel}`}</h2>
             <button type="button" className="voice-sheet-close" aria-label="Close" onClick={() => setAskOpen(false)} disabled={phase === "connecting"}>{"\u2715"}</button>
           </div>
           <div className="voice-sheet-body">
@@ -2595,11 +2723,15 @@ function OnlineVoiceLanding() {
           <span className="online-live-dot"></span>
           {configured ? "LIVE CONVERSATION" : "OPENING SOON"}
         </div>
-        <div className="online-participant-count" aria-live="polite">
+        <button type="button" className="online-participant-count vr-room-pill" onClick={() => setRoomSheetOpen(true)}
+          aria-label={`Room: ${currentRoom.name}. ${roomCount ?? 0} in this room. Change room`}>
+          <span aria-hidden="true">{currentRoom.emoji || "\u{1F4AC}"}</span>
+          <span className="vr-room-pill-name">{currentRoom.name}</span>
+          <span className="vr-room-pill-sep" aria-hidden="true">{"\u00b7"}</span>
           <span aria-hidden="true">{"\u{1F465}"}</span>
-          <span className="vr-count-n">{count === null || count === undefined ? "\u2013" : count}</span>
-          <span>{count === 1 ? "person" : "people"} online</span>
-        </div>
+          <span className="vr-count-n" aria-live="polite">{roomCount === null || roomCount === undefined ? "\u2013" : roomCount}</span>
+          <span className="vr-room-pill-caret" aria-hidden="true">{"\u25BE"}</span>
+        </button>
       </header>
 
       <div className="vr-notices">
@@ -2644,26 +2776,42 @@ function OnlineVoiceLanding() {
             <span>Leave</span>
           </div>
           <div className="vr-ctl">
-            <button type="button" className={`online-mic-button${muted ? " is-muted" : " is-live"}`} onClick={toggleMic} disabled={status !== "connected"} aria-pressed={!muted} aria-label={muted ? "Unmute microphone" : "Mute microphone"}>
-              <VrMicIcon off={muted} />
+            <button type="button" className={`online-mic-button${micLocked ? " is-locked is-muted" : muted ? " is-muted" : " is-live"}`} onClick={toggleMic} disabled={status !== "connected" || micLocked} aria-pressed={!muted && !micLocked} aria-label={micLocked ? "Microphone paused by an admin" : muted ? "Unmute microphone" : "Mute microphone"}>
+              <VrMicIcon off={muted || micLocked} />
             </button>
-            <span className={muted ? "" : "is-live"}>{muted ? "Tap to talk" : "Mic is live"}</span>
+            <span className={micLocked ? "is-locked" : muted ? "" : "is-live"}>{micLocked ? "Mic paused by admin" : muted ? "Tap to talk" : "Mic is live"}</span>
           </div>
         </div>
       ) : (
         <div className="voice-controls vr-join-dock">
+          {configured && roomChips.length > 0 && (
+            <div className="vr-rooms-row" role="group" aria-label="Choose a room">
+              {roomChips.map((r) => (
+                <button type="button" key={r.slug} className={`vr-room-chip${r.slug === roomSlug ? " is-current" : ""}`} onClick={() => pickRoom(r.slug)} aria-pressed={r.slug === roomSlug}>
+                  <span aria-hidden="true">{r.emoji || "\u{1F4AC}"}</span>
+                  <span>{r.name}</span>
+                  {r.count > 0 && <b>{r.count}</b>}
+                </button>
+              ))}
+              <button type="button" className="vr-room-chip vr-room-chip-all" onClick={() => setRoomSheetOpen(true)}>All rooms {"\u25B8"}</button>
+            </div>
+          )}
           {formError && !askOpen && <div className="voice-banner is-bad" role="alert">{formError}</div>}
-          <button type="button" className="online-join-button" onClick={() => { setFormError(""); setAskOpen(true); }} disabled={!configured}>
-            {!configured ? "Opening soon" : "\u{1F399}\uFE0F Join Conversation"}
+          <button type="button" className="online-join-button" onClick={() => { setFormError(""); setAskOpen(true); }} disabled={!configured || phase === "connecting"}>
+            {!configured ? "Opening soon" : phase === "connecting" ? "Connecting\u2026" : `\u{1F399}\uFE0F Join ${roomLabel}`}
           </button>
-          <small className="voice-mic-note">{hasSaved ? `Welcome back, ${username}. Tap to continue.` : "Quick join: just your name and phone number. No account needed."}</small>
+          <small className="voice-mic-note">{roomsTotal ? `${roomsTotal} ${roomsTotal === 1 ? "person" : "people"} talking across all rooms. ` : ""}{hasSaved ? `Welcome back, ${username}.` : "Quick join, no account needed."}</small>
         </div>
       )}
 
       {!live && askOpen && entrySheet}
       {mediaAdminOpen && (
-        <VoiceMediaAdmin items={mediaItems} onClose={() => setMediaAdminOpen(false)}
+        <VoiceMediaAdmin items={mediaItems} roomSlug={roomSlug} roomLabel={roomLabel} onClose={() => setMediaAdminOpen(false)}
           onChanged={(newId) => { loadMedia(); if (newId) setMediaId(newId); }} />
+      )}
+      {roomSheetOpen && (
+        <VoiceRoomSheet rooms={rooms.length ? rooms : [currentRoom]} current={roomSlug} total={roomsTotal ?? 0} live={live}
+          onPick={pickRoom} onClose={() => setRoomSheetOpen(false)} />
       )}
       {zoom && <VoiceZoom zoom={zoom} onClose={() => setZoom(null)} />}
     </section>
@@ -6322,6 +6470,28 @@ function HomeStylesInner() {
       .online-voice-page.vr-full .vr-ctl .online-mic-button.is-muted { background: rgba(34, 44, 62, 0.92); border: 1px solid rgba(255, 255, 255, 0.22); box-shadow: none; }
       .online-voice-page.vr-full .vr-ctl .online-mic-button.is-live { background: linear-gradient(145deg, #10b981, #047857); box-shadow: 0 0 0 6px rgba(16, 185, 129, 0.25); }
       .vr-mic-svg { display: block; }
+
+      /* Interest rooms */
+      .online-voice-page.vr-full .vr-room-pill { pointer-events: auto; cursor: pointer; border: 1px solid rgba(255, 255, 255, 0.16); color: #e8f0ff; font: inherit; font-size: 14px; font-weight: 700; max-width: calc(100vw - 24px); }
+      .vr-room-pill-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 46vw; }
+      .vr-room-pill-sep { opacity: 0.5; }
+      .vr-room-pill-caret { margin-left: 2px; color: #6ee7b7; font-size: 12px; }
+      .vr-rooms-row { display: flex; gap: 8px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; padding: 2px 0 4px; }
+      .vr-rooms-row::-webkit-scrollbar { display: none; }
+      .vr-room-chip { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 13px; border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 999px; color: #e8f0ff; background: rgba(3, 12, 26, 0.82); font: inherit; font-size: 13px; font-weight: 700; white-space: nowrap; cursor: pointer; }
+      .vr-room-chip b { min-width: 20px; padding: 1px 6px; border-radius: 999px; background: rgba(52, 211, 153, 0.2); color: #6ee7b7; font-size: 11.5px; text-align: center; }
+      .vr-room-chip.is-current { border-color: #34d399; color: #fff; background: rgba(16, 185, 129, 0.28); }
+      .vr-room-chip-all { color: #6ee7b7; }
+      .vr-room-sheet-note { margin: 0 0 12px; color: #b9c8e6; font-size: 13px; line-height: 1.45; }
+      .vr-room-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+      .vr-room-card { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-height: 84px; padding: 12px; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 16px; color: #e8f0ff; background: rgba(255, 255, 255, 0.04); font: inherit; text-align: left; cursor: pointer; }
+      .vr-room-card.is-current { border-color: #34d399; background: rgba(16, 185, 129, 0.14); }
+      .vr-room-emoji { font-size: 22px; line-height: 1; }
+      .vr-room-name { font-size: 15px; font-weight: 800; }
+      .vr-room-count { color: #9fb5d3; font-size: 12px; }
+      .vr-room-here { position: absolute; top: 10px; right: 10px; padding: 2px 8px; border-radius: 999px; background: #34d399; color: #04211f; font-size: 10.5px; font-weight: 800; }
+      .online-voice-page.vr-full .vr-ctl .online-mic-button.is-locked { background: rgba(80, 32, 40, 0.92); border: 1px solid rgba(255, 120, 140, 0.45); opacity: 1; cursor: not-allowed; }
+      .online-voice-page.vr-full .vr-ctl .is-locked { color: #ffb4c0; }
 
       .online-voice-page.vr-full .vr-join-dock { flex-direction: column; align-items: stretch; gap: 8px; padding: 12px 14px calc(14px + 2px); background: linear-gradient(to top, rgba(2, 9, 29, 0.92) 55%, rgba(2, 9, 29, 0)); }
       .online-voice-page.vr-full .vr-join-dock .online-join-button { width: 100%; max-width: none; }
