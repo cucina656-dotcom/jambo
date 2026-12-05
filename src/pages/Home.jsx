@@ -613,6 +613,62 @@ function VoiceSubtitleText({ text }) {
   ));
 }
 
+// The media-name box doubles as a ticker: each line (media name, then admin notes) glides in, glows,
+// rests 2 s, glides along if it is longer than the box, rests 2 s, glides out, and the next line follows.
+const VR_TICKER_REST_MS = 2000;
+const VR_TICKER_SPEED = 42; // px per second while gliding along a long line
+function VoiceTicker({ items }) {
+  const boxRef = useRef(null);
+  const textRef = useRef(null);
+  const [index, setIndex] = useState(0);
+  const [style, setStyle] = useState({ transform: "translateX(0)", opacity: 1, transition: "none" });
+  const key = items.map((it) => it.text).join("\u0001");
+  const reduced = typeof window !== "undefined" && window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  useEffect(() => { setIndex(0); }, [key]);
+
+  useEffect(() => {
+    if (!items.length) return undefined;
+    const box = boxRef.current, text = textRef.current;
+    if (!box || !text) return undefined;
+    const timers = [];
+    const later = (fn, ms) => timers.push(setTimeout(fn, ms));
+    const next = () => setIndex((i) => (i + 1) % items.length);
+    const single = items.length === 1;
+    const overflow = Math.max(0, text.scrollWidth - box.clientWidth);
+    if (reduced) {
+      setStyle({ transform: "translateX(0)", opacity: 1, transition: "none" });
+      if (!single) later(next, VR_TICKER_REST_MS * 2);
+      return () => timers.forEach(clearTimeout);
+    }
+    if (single && !overflow) { setStyle({ transform: "translateX(0)", opacity: 1, transition: "none" }); return undefined; }
+    const glide = overflow ? Math.max(1200, (overflow / VR_TICKER_SPEED) * 1000) : 0;
+    // 1) start just off the right edge, 2) glide in
+    setStyle({ transform: `translateX(${box.clientWidth}px)`, opacity: 0, transition: "none" });
+    later(() => setStyle({ transform: "translateX(0)", opacity: 1, transition: "transform 700ms cubic-bezier(.2,.8,.2,1), opacity 400ms ease" }), 40);
+    // 3) rest, 4) glide along a long line, 5) rest, 6) glide out
+    let t = 40 + 700 + VR_TICKER_REST_MS;
+    if (overflow) {
+      later(() => setStyle({ transform: `translateX(-${overflow}px)`, opacity: 1, transition: `transform ${glide}ms linear` }), t);
+      t += glide + VR_TICKER_REST_MS;
+    }
+    later(() => setStyle({ transform: `translateX(-${overflow + 60}px)`, opacity: 0, transition: "transform 600ms ease-in, opacity 600ms ease-in" }), t);
+    later(next, t + 650);
+    return () => timers.forEach(clearTimeout);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [index, key, reduced]);
+
+  const item = items[index % Math.max(1, items.length)];
+  if (!item) return null;
+  return (
+    <span className="vr-ticker" ref={boxRef} aria-live="polite">
+      <span key={`${index}-${key}`} ref={textRef} className={`vr-ticker-text${item.note ? " is-note" : ""}`} style={style}>
+        <span aria-hidden="true">{item.icon}</span> {item.note ? <VoiceSubtitleText text={item.text} /> : item.text}
+      </span>
+    </span>
+  );
+}
+
 function OnlineVoiceLanding() {
   const saved = useMemo(() => voiceReadJson(VOICE_PROFILE_KEY), []);
   const [phase, setPhase] = useState("entry"); // entry | connecting | live
@@ -1179,19 +1235,19 @@ function OnlineVoiceLanding() {
         <VoicePeople people={people} live={live} onZoom={setZoom} />
       </div>
 
-      {(noteAll || currentRoom.note) && (
-        <div className="vr-subtitle" role="note" aria-live="polite">
-          {noteAll && <p><VoiceSubtitleText text={noteAll} /></p>}
-          {currentRoom.note && <p><VoiceSubtitleText text={currentRoom.note} /></p>}
-        </div>
-      )}
 
       {currentMedia && !soundOn && !mediaFailed && (
         <div className="vr-sound-row"><button type="button" className="vr-sound-btn" onClick={() => setSoundOn(true)}>{"\u{1F50A}"} Tap for sound</button></div>
       )}
 
       <div className="vr-media-bar" title={currentMedia && soundOn ? "Media goes quiet while someone is talking." : undefined}>
-        <span className="vr-now">{currentMedia ? <>{mediaIcon} <span>{currentMedia.name || (currentMedia.kind === "video" ? "Video" : "Music")}</span></> : <>{"\u{1F3B5}"} <span>Music &amp; video</span></>}</span>
+        <span className="vr-now">
+          <VoiceTicker items={[
+            { icon: currentMedia ? mediaIcon : "\u{1F3B5}", text: currentMedia ? (currentMedia.name || (currentMedia.kind === "video" ? "Video" : "Music")) : "Music & video" },
+            ...(noteAll ? [{ icon: "\u{1F4E2}", text: noteAll.replace(/\s*\n+\s*/g, " \u00b7 "), note: true }] : []),
+            ...(currentRoom.note ? [{ icon: "\u{1F4E2}", text: currentRoom.note.replace(/\s*\n+\s*/g, " \u00b7 "), note: true }] : []),
+          ]} />
+        </span>
         {mediaItems.length > 1 && <button type="button" className="vr-chip" onClick={nextMedia}>{"\u23ED"} Next</button>}
         <button type="button" className="vr-chip vr-add" onClick={() => setMediaAdminOpen(true)}>{"\uFF0B"} Add media</button>
       </div>
@@ -2839,13 +2895,32 @@ function HomeStylesInner() {
       .vr-room-chip b { min-width: 20px; padding: 1px 6px; border-radius: 999px; background: rgba(52, 211, 153, 0.2); color: #6ee7b7; font-size: 11.5px; text-align: center; }
       .vr-room-chip.is-current { border-color: #34d399; color: #fff; background: rgba(16, 185, 129, 0.28); }
       .vr-room-chip-all { color: #6ee7b7; }
-      /* Admin notes: plain subtitle text, no box or border */
-      .vr-subtitle { position: relative; z-index: 7; flex: 0 0 auto; display: flex; flex-direction: column; align-items: center; gap: 4px; margin: 0 18px 10px; text-align: center; pointer-events: auto; -webkit-user-select: text; user-select: text; animation: vr-subtitle-in 0.5s ease both; }
-      .vr-subtitle p { margin: 0; max-width: 520px; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; color: #fff; font-size: 15.5px; font-weight: 700; line-height: 1.4; white-space: pre-line; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.95), 0 0 10px rgba(0, 0, 0, 0.85), 0 0 22px rgba(0, 0, 0, 0.6); }
-      .vr-subtitle-code { color: #ffd23f; letter-spacing: 0.06em; }
-      @keyframes vr-subtitle-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-      @media (prefers-reduced-motion: reduce) { .vr-subtitle { animation: none; } }
-      @media (max-height: 640px) { .vr-subtitle p { -webkit-line-clamp: 2; font-size: 14px; } }
+      /* Media name box = ticker for the media name and admin notes */
+      .online-voice-page.vr-full .vr-now { position: relative; overflow: hidden; }
+      .vr-ticker { position: relative; display: block; flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; -webkit-mask-image: linear-gradient(to right, transparent 0, #000 10px, #000 calc(100% - 14px), transparent 100%); mask-image: linear-gradient(to right, transparent 0, #000 10px, #000 calc(100% - 14px), transparent 100%); }
+      .vr-ticker-text { display: inline-block; padding: 0 4px; white-space: nowrap; will-change: transform, opacity; animation: vr-ticker-glow 2.4s ease-in-out 0.7s 1 both; }
+      .vr-ticker-text.is-note { color: #fff; font-weight: 700; }
+      .vr-subtitle-code { color: #ffd23f; letter-spacing: 0.05em; }
+      @keyframes vr-ticker-glow { 0%, 100% { text-shadow: 0 0 0 rgba(110, 231, 183, 0); } 45% { text-shadow: 0 0 10px rgba(110, 231, 183, 0.85), 0 0 18px rgba(110, 231, 183, 0.45); } }
+      .vr-ticker-text.is-note { animation-name: vr-ticker-glow-gold; }
+      @keyframes vr-ticker-glow-gold { 0%, 100% { text-shadow: 0 0 0 rgba(255, 210, 63, 0); } 45% { text-shadow: 0 0 10px rgba(255, 210, 63, 0.85), 0 0 18px rgba(255, 210, 63, 0.45); } }
+      @media (prefers-reduced-motion: reduce) { .vr-ticker-text { animation: none; } }
+
+      /* Smaller controls, pills and chips */
+      .online-voice-page.vr-full .online-live-status,
+      .online-voice-page.vr-full .online-participant-count { min-height: 34px; padding: 5px 14px; font-size: 13px; }
+      .online-voice-page.vr-full .vr-now { min-height: 34px; padding: 0 10px; font-size: 12.5px; }
+      .online-voice-page.vr-full .vr-chip { min-height: 34px; padding: 0 12px; font-size: 12px; }
+      .vr-room-chip { min-height: 34px; padding: 0 11px; font-size: 12px; }
+      .online-voice-page.vr-full .voice-controls { gap: 26px; padding-top: 8px; }
+      .online-voice-page.vr-full .vr-ctl { font-size: 11.5px; gap: 4px; }
+      .online-voice-page.vr-full .vr-ctl .online-mic-button { width: 60px; height: 60px; font-size: 22px; }
+      .online-voice-page.vr-full .vr-ctl .vr-leave { width: 48px; height: 48px; margin-top: 6px; font-size: 18px; }
+      .online-voice-page.vr-full .vr-join-dock .online-join-button { min-height: 50px; font-size: 16px; }
+      @media (max-height: 700px) {
+        .online-voice-page.vr-full .vr-ctl .online-mic-button { width: 54px; height: 54px; }
+        .online-voice-page.vr-full .vr-ctl .vr-leave { width: 44px; height: 44px; margin-top: 5px; }
+      }
       .vr-room-sheet-note { margin: 0 0 12px; color: #b9c8e6; font-size: 13px; line-height: 1.45; }
       .vr-room-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
       .vr-room-card { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-height: 84px; padding: 12px; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 16px; color: #e8f0ff; background: rgba(255, 255, 255, 0.04); font: inherit; text-align: left; cursor: pointer; }
