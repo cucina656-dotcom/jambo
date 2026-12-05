@@ -96,6 +96,7 @@ function VoiceRoomsManager({ pin }) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [newRoom, setNewRoom] = useState({ name: "", emoji: "" });
+  const [noteAll, setNoteAll] = useState("");
 
   async function load() {
     setBusy(true); setError("");
@@ -103,7 +104,8 @@ function VoiceRoomsManager({ pin }) {
       const data = await kingApi("/api/king/voice/rooms", pin);
       const list = data.rooms || [];
       setRooms(list);
-      setDrafts(Object.fromEntries(list.map((r) => [r.slug, { name: r.name, emoji: r.emoji, sort_order: r.sort_order, active: r.active }])));
+      setNoteAll(data.note_all || "");
+      setDrafts(Object.fromEntries(list.map((r) => [r.slug, { name: r.name, emoji: r.emoji, sort_order: r.sort_order, active: r.active, note: r.note || "" }])));
     } catch (err) { setError(err.message || "Could not load rooms."); }
     finally { setBusy(false); }
   }
@@ -115,7 +117,7 @@ function VoiceRoomsManager({ pin }) {
     const d = { ...(drafts[slug] || {}), ...extra };
     setBusy(true); setError(""); setNotice("");
     try {
-      await kingApi("/api/king/voice/rooms/save", pin, { method: "POST", body: JSON.stringify({ slug, name: d.name, emoji: d.emoji, sort_order: Number(d.sort_order), active: d.active }) });
+      await kingApi("/api/king/voice/rooms/save", pin, { method: "POST", body: JSON.stringify({ slug, name: d.name, emoji: d.emoji, sort_order: Number(d.sort_order), active: d.active, note: d.note || "" }) });
       setNotice("Room saved.");
       await load();
     } catch (err) { setError(err.message || "Could not save the room."); setBusy(false); }
@@ -131,6 +133,16 @@ function VoiceRoomsManager({ pin }) {
       setNotice("Room added.");
       await load();
     } catch (err) { setError(err.message || "Could not add the room."); setBusy(false); }
+  }
+
+  async function saveNoteAll(text) {
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const data = await kingApi("/api/king/voice/note", pin, { method: "POST", body: JSON.stringify({ note: text }) });
+      setNoteAll(data.note_all || "");
+      setNotice(data.message || "Saved.");
+    } catch (err) { setError(err.message || "Could not save the note."); }
+    finally { setBusy(false); }
   }
 
   async function remove(room) {
@@ -149,6 +161,16 @@ function VoiceRoomsManager({ pin }) {
         Visitors pick a room before they join. Each room has its own people and its own background media (added on the Live page with the media PIN).
         <b> Close</b> hides a room from visitors without losing its media. The order number decides where a room appears when rooms have the same number of people.
       </p>
+      <div className="card noteAllCard">
+        <h3>Note for every room</h3>
+        <p className="muted">Shown like a subtitle above the media in all rooms, for example a PIN, an event or news. Numbers of 4 to 8 digits are shown in gold. Leave it empty to show nothing.</p>
+        <textarea value={noteAll} maxLength={280} onChange={(e) => setNoteAll(e.target.value)} placeholder="e.g. Media PIN this week: 4821" />
+        <div className="actions">
+          <button className="primary" disabled={busy} onClick={() => saveNoteAll(noteAll)}>Save note</button>
+          {noteAll && <button disabled={busy} onClick={() => saveNoteAll("")}>Remove note</button>}
+          <small className="muted">{noteAll.length}/280</small>
+        </div>
+      </div>
       <form className="roomAdd" onSubmit={add}>
         <input value={newRoom.emoji} maxLength={4} onChange={(e) => setNewRoom({ ...newRoom, emoji: e.target.value })} placeholder="Emoji" aria-label="New room emoji" />
         <input value={newRoom.name} maxLength={40} onChange={(e) => setNewRoom({ ...newRoom, name: e.target.value })} placeholder="New room name, e.g. Fashion" aria-label="New room name" />
@@ -174,6 +196,9 @@ function VoiceRoomsManager({ pin }) {
                 <label>Name<input value={d.name ?? ""} maxLength={40} onChange={(e) => setDraft(room.slug, "name", e.target.value)} /></label>
                 <label>Order<input type="number" min="0" value={d.sort_order ?? 0} onChange={(e) => setDraft(room.slug, "sort_order", e.target.value)} /></label>
               </div>
+              <label className="roomNote">Note in this room only <small>(subtitle; empty = none)</small>
+                <textarea value={d.note ?? ""} maxLength={280} onChange={(e) => setDraft(room.slug, "note", e.target.value)} placeholder={`e.g. Tonight 8 PM in ${room.name}`} />
+              </label>
               <div className="actions">
                 <button className="primary" disabled={busy} onClick={() => save(room.slug)}>Save</button>
                 {!room.is_general && (
@@ -1568,6 +1593,13 @@ const CSS = `
 .roomEmoji{width:46px;height:46px;display:grid;place-items:center;border-radius:14px;background:#101827;font-size:24px}
 .roomFields{display:grid;grid-template-columns:90px 1fr 90px;gap:10px}
 .roomFields label{display:grid;gap:6px;color:#9aa8ba;font-size:12px;font-weight:700}
+.roomNote{display:grid;gap:6px;color:#9aa8ba;font-size:12px;font-weight:700}
+.roomNote small{font-weight:500}
+.roomNote textarea{min-height:58px}
+.noteAllCard{display:grid;gap:10px}
+.noteAllCard h3{margin:0}
+.noteAllCard p{margin:0}
+.noteAllCard .actions{align-items:center}
 @media(max-width:1050px){
   .vList{grid-template-columns:1fr}
   .roomList{grid-template-columns:1fr}

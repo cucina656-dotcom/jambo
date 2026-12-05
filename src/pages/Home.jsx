@@ -606,6 +606,13 @@ function VoiceRoomSheet({ rooms, current, total, live, onPick, onClose }) {
   );
 }
 
+// Admin notes, shown like a film subtitle. Numbers of 4-8 digits (a PIN, a code) are highlighted.
+function VoiceSubtitleText({ text }) {
+  return String(text).split(/(\d{4,8})/).map((part, i) => (
+    /^\d{4,8}$/.test(part) ? <b key={i} className="vr-subtitle-code">{part}</b> : <span key={i}>{part}</span>
+  ));
+}
+
 function OnlineVoiceLanding() {
   const saved = useMemo(() => voiceReadJson(VOICE_PROFILE_KEY), []);
   const [phase, setPhase] = useState("entry"); // entry | connecting | live
@@ -634,6 +641,7 @@ function OnlineVoiceLanding() {
   // Interest rooms
   const [rooms, setRooms] = useState([]);
   const [roomsTotal, setRoomsTotal] = useState(null);
+  const [noteAll, setNoteAll] = useState("");
   const [roomSlug, setRoomSlug] = useState(() => { try { return localStorage.getItem(VOICE_ROOM_KEY) || "general"; } catch (e) { return "general"; } });
   const roomSlugRef = useRef(roomSlug);
   const [joinedRoom, setJoinedRoom] = useState(null);
@@ -671,6 +679,7 @@ function OnlineVoiceLanding() {
         if (!stop && data?.success && Array.isArray(data.rooms)) {
           setRooms(data.rooms);
           setRoomsTotal(Number(data.total) || 0);
+          setNoteAll(String(data.note_all || ""));
           // The saved room was closed or deleted: fall back to the first open room.
           if (data.rooms.length && !data.rooms.some((r) => r.slug === roomSlugRef.current) && phase !== "live") {
             const first = data.rooms[0].slug;
@@ -1169,6 +1178,13 @@ function OnlineVoiceLanding() {
       <div className="vr-field">
         <VoicePeople people={people} live={live} onZoom={setZoom} />
       </div>
+
+      {(noteAll || currentRoom.note) && (
+        <div className="vr-subtitle" role="note" aria-live="polite">
+          {noteAll && <p><VoiceSubtitleText text={noteAll} /></p>}
+          {currentRoom.note && <p><VoiceSubtitleText text={currentRoom.note} /></p>}
+        </div>
+      )}
 
       {currentMedia && !soundOn && !mediaFailed && (
         <div className="vr-sound-row"><button type="button" className="vr-sound-btn" onClick={() => setSoundOn(true)}>{"\u{1F50A}"} Tap for sound</button></div>
@@ -2823,6 +2839,13 @@ function HomeStylesInner() {
       .vr-room-chip b { min-width: 20px; padding: 1px 6px; border-radius: 999px; background: rgba(52, 211, 153, 0.2); color: #6ee7b7; font-size: 11.5px; text-align: center; }
       .vr-room-chip.is-current { border-color: #34d399; color: #fff; background: rgba(16, 185, 129, 0.28); }
       .vr-room-chip-all { color: #6ee7b7; }
+      /* Admin notes: plain subtitle text, no box or border */
+      .vr-subtitle { position: relative; z-index: 7; flex: 0 0 auto; display: flex; flex-direction: column; align-items: center; gap: 4px; margin: 0 18px 10px; text-align: center; pointer-events: auto; -webkit-user-select: text; user-select: text; animation: vr-subtitle-in 0.5s ease both; }
+      .vr-subtitle p { margin: 0; max-width: 520px; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; color: #fff; font-size: 15.5px; font-weight: 700; line-height: 1.4; white-space: pre-line; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.95), 0 0 10px rgba(0, 0, 0, 0.85), 0 0 22px rgba(0, 0, 0, 0.6); }
+      .vr-subtitle-code { color: #ffd23f; letter-spacing: 0.06em; }
+      @keyframes vr-subtitle-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+      @media (prefers-reduced-motion: reduce) { .vr-subtitle { animation: none; } }
+      @media (max-height: 640px) { .vr-subtitle p { -webkit-line-clamp: 2; font-size: 14px; } }
       .vr-room-sheet-note { margin: 0 0 12px; color: #b9c8e6; font-size: 13px; line-height: 1.45; }
       .vr-room-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
       .vr-room-card { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-height: 84px; padding: 12px; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 16px; color: #e8f0ff; background: rgba(255, 255, 255, 0.04); font: inherit; text-align: left; cursor: pointer; }
