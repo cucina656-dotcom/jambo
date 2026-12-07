@@ -54,6 +54,11 @@ const GWAMO_TEXT = {
     music_video: "Music & video", music: "Music", video: "Video", next: "Next", add_media: "Add media",
     leave: "Leave", tap_to_talk: "Tap to talk", mic_live: "Mic is live", mic_paused: "Mic paused by admin",
     mic_paused_msg: "An admin has paused your mic. You can still listen.",
+    audio: "Audio", audio_title: "Sound & microphone", microphone: "Microphone", speaker: "Speaker or headphones",
+    device_default: "Phone default", device_unnamed: "Device {n}", audio_saved: "Saved. Gwamo uses it next time too.",
+    audio_no_output: "On this phone the speaker is chosen by the phone itself (Bluetooth, headphones or loudspeaker).",
+    audio_tip: "Bluetooth tip: connect your speaker, radio or headset before you join. A Bluetooth speaker or radio without a microphone plays the room, and you talk through the phone's microphone. If the sound stays on the phone, turn Bluetooth off and on, then join again.",
+    audio_refresh: "Look for devices again",
   },
   rw: {
     tab_online: "Ibyumba", tab_friends: "Inshuti", close: "Funga",
@@ -80,6 +85,11 @@ const GWAMO_TEXT = {
     music_video: "Indirimbo n'amashusho", music: "Indirimbo", video: "Amashusho", next: "Ikurikira", add_media: "Ongeraho media",
     leave: "Sohoka", tap_to_talk: "Kanda uvuge", mic_live: "Mikoro irafunguye", mic_paused: "Mikoro yahagaritswe n'umuyobozi",
     mic_paused_msg: "Umuyobozi yahagaritse mikoro yawe. Ushobora gukomeza kumva.",
+    audio: "Amajwi", audio_title: "Amajwi na mikoro", microphone: "Mikoro", speaker: "Indangururamajwi cyangwa ekuteri",
+    device_default: "Ibisanzwe bya telefoni", device_unnamed: "Igikoresho {n}", audio_saved: "Byabitswe. Gwamo izabikoresha n'ubutaha.",
+    audio_no_output: "Kuri iyi telefoni, aho amajwi asohokera ihitamo ubwayo (Bluetooth, ekuteri cyangwa indangururamajwi).",
+    audio_tip: "Inama kuri Bluetooth: huza indangururamajwi, radiyo cyangwa ekuteri mbere yo kwinjira. Indangururamajwi cyangwa radiyo ya Bluetooth idafite mikoro izumvikanisha icyumba, naho uvugire kuri mikoro ya telefoni. Niba amajwi agumye kuri telefoni, zimya Bluetooth uyongere uyicane, hanyuma wongere winjire.",
+    audio_refresh: "Ongera ushakishe ibikoresho",
   },
 };
 const GwamoLangContext = createContext("en");
@@ -558,6 +568,8 @@ function VoiceMediaAdmin({ items, roomSlug, roomLabel, onClose, onChanged }) {
   const [file, setFile] = useState(null);
   const [name, setName] = useState("");
   const [pct, setPct] = useState(0);
+  const [mode, setMode] = useState("file"); // "file" | "link"
+  const [link, setLink] = useState("");
   const fileId = useId();
 
   useEffect(() => {
@@ -623,6 +635,18 @@ function VoiceMediaAdmin({ items, roomSlug, roomLabel, onClose, onChanged }) {
     xhr.send(form);
   };
 
+  const addLink = async () => {
+    const url = link.trim();
+    if (!/^https:\/\//i.test(url)) { setErr("Paste a full link that starts with https://"); return; }
+    setBusy(true); setErr("");
+    try {
+      const data = await call("/api/voice/media", { url, name: name.trim(), room: roomSlug || "general" }, true);
+      setLink(""); setName("");
+      onChanged(data.item?.id);
+    } catch (ex) { setErr(ex.message || "Could not add that link."); }
+    finally { setBusy(false); }
+  };
+
   const remove = async (id) => {
     setBusy(true); setErr("");
     try { await call("/api/voice/media/delete", { id }, true); onChanged(); }
@@ -647,8 +671,21 @@ function VoiceMediaAdmin({ items, roomSlug, roomLabel, onClose, onChanged }) {
               </form>
             ) : (
               <div className="voice-form">
-                <label className="voice-photo-btn vr-file-btn" htmlFor={fileId}>{file ? `\u2713 ${file.name}` : "\uFF0B Choose video or music"}</label>
-                <input id={fileId} type="file" accept="video/mp4,video/webm,video/quicktime,audio/*,.mp3,.m4a,.aac,.ogg,.wav" onChange={pick} hidden />
+                <div className="vr-mode-row" role="group" aria-label="How to add">
+                  <button type="button" className={`vr-mode${mode === "file" ? " is-active" : ""}`} aria-pressed={mode === "file"} onClick={() => { setMode("file"); setErr(""); }}>{"\u{1F4C1}"} Upload a file</button>
+                  <button type="button" className={`vr-mode${mode === "link" ? " is-active" : ""}`} aria-pressed={mode === "link"} onClick={() => { setMode("link"); setErr(""); }}>{"\u{1F517}"} Paste a link</button>
+                </div>
+                {mode === "file" ? (
+                  <>
+                    <label className="voice-photo-btn vr-file-btn" htmlFor={fileId}>{file ? `\u2713 ${file.name}` : "\uFF0B Choose video or music"}</label>
+                    <input id={fileId} type="file" accept="video/mp4,video/webm,video/quicktime,audio/*,.mp3,.m4a,.aac,.ogg,.wav" onChange={pick} hidden />
+                  </>
+                ) : (
+                  <>
+                    <label className="voice-label" htmlFor="vr-link">YouTube link or music/video file link</label>
+                    <input id="vr-link" className="voice-input" type="url" inputMode="url" autoComplete="off" value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://youtu.be/… or https://…/song.mp3" />
+                  </>
+                )}
                 <label className="voice-label" htmlFor="vr-name">Title <small>(optional)</small></label>
                 <input id="vr-name" className="voice-input" type="text" maxLength={80} value={name} onChange={(e) => setName(e.target.value)} placeholder="Shown under the player" />
                 {busy && pct > 0 && <div className="vr-progress" aria-label="Upload progress"><span style={{ width: `${pct}%` }} /></div>}
@@ -657,8 +694,8 @@ function VoiceMediaAdmin({ items, roomSlug, roomLabel, onClose, onChanged }) {
                     <strong>Playing in {roomLabel || "this room"} ({items.length})</strong>
                     {items.map((it) => (
                       <div className="vr-media-row" key={it.id}>
-                        <span aria-hidden="true">{it.kind === "video" ? "\u{1F3AC}" : "\u{1F3B5}"}</span>
-                        <span className="vr-media-row-name">{it.name || (it.kind === "video" ? "Video" : "Music")}</span>
+                        <span aria-hidden="true">{it.kind === "youtube" ? "\u25B6\uFE0F" : it.kind === "video" ? "\u{1F3AC}" : "\u{1F3B5}"}</span>
+                        <span className="vr-media-row-name">{it.name || (it.kind === "audio" ? "Music" : "Video")}</span>
                         <button type="button" className="voice-link" onClick={() => remove(it.id)} disabled={busy}>Remove</button>
                       </div>
                     ))}
@@ -671,7 +708,159 @@ function VoiceMediaAdmin({ items, roomSlug, roomLabel, onClose, onChanged }) {
           <div className="voice-sheet-foot">
             {!authed
               ? <button type="button" className="online-join-button" onClick={verify} disabled={busy}>{busy ? "Checking…" : "Continue"}</button>
-              : <button type="button" className="online-join-button" onClick={upload} disabled={busy || !file}>{busy ? (pct > 0 && pct < 100 ? `Uploading ${pct}%` : "Uploading…") : `Add to ${roomLabel || "the room"}`}</button>}
+              : mode === "link"
+                ? <button type="button" className="online-join-button" onClick={addLink} disabled={busy || !link.trim()}>{busy ? "Adding…" : `Add link to ${roomLabel || "the room"}`}</button>
+                : <button type="button" className="online-join-button" onClick={upload} disabled={busy || !file}>{busy ? (pct > 0 && pct < 100 ? `Uploading ${pct}%` : "Uploading…") : `Add to ${roomLabel || "the room"}`}</button>}
+          </div>
+        </div>
+      </div>
+    </VoicePortal>
+  );
+}
+
+// ---- YouTube links as room background ----
+let gwamoYouTubePromise = null;
+function gwamoLoadYouTube() {
+  if (typeof window === "undefined") return Promise.reject(new Error("No window"));
+  if (window.YT && window.YT.Player) return Promise.resolve(window.YT);
+  if (gwamoYouTubePromise) return gwamoYouTubePromise;
+  gwamoYouTubePromise = new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => reject(new Error("YouTube did not load")), 12000);
+    const previous = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => {
+      clearTimeout(timeout);
+      if (typeof previous === "function") previous();
+      resolve(window.YT);
+    };
+    if (!document.getElementById("gwamo-youtube-iframe-api")) {
+      const tag = document.createElement("script");
+      tag.id = "gwamo-youtube-iframe-api";
+      tag.src = "https://www.youtube.com/iframe_api";
+      tag.async = true;
+      tag.onerror = () => { clearTimeout(timeout); reject(new Error("YouTube did not load")); };
+      document.head.appendChild(tag);
+    }
+  }).catch((error) => { gwamoYouTubePromise = null; throw error; });
+  return gwamoYouTubePromise;
+}
+function voiceYouTubeId(url) {
+  const str = String(url || "");
+  const patterns = [/[?&]v=([A-Za-z0-9_-]{6,})/, /youtu\.be\/([A-Za-z0-9_-]{6,})/, /youtube\.com\/(?:embed|shorts|live)\/([A-Za-z0-9_-]{6,})/];
+  for (const re of patterns) { const m = str.match(re); if (m) return m[1]; }
+  return "";
+}
+// Plays a YouTube video behind the room: starts muted, follows "Tap for sound", and goes quiet while people talk.
+function VoiceYouTubeBg({ url, soundOn, quiet, loop, onEnded, onError }) {
+  const hostRef = useRef(null);
+  const playerRef = useRef(null);
+  const readyRef = useRef(false);
+  const latest = useRef({ soundOn, quiet, onEnded, onError });
+  latest.current = { soundOn, quiet, onEnded, onError };
+  const videoId = voiceYouTubeId(url);
+  const apply = useCallback(() => {
+    const player = playerRef.current;
+    if (!player || !readyRef.current) return;
+    try {
+      if (!latest.current.soundOn || latest.current.quiet) player.mute();
+      else { player.unMute(); player.setVolume(Math.round(VOICE_MEDIA_LEVEL * 100)); }
+      player.playVideo();
+    } catch (e) { /* player not ready */ }
+  }, []);
+  useEffect(() => {
+    if (!videoId || !hostRef.current) return undefined;
+    let cancelled = false;
+    const target = document.createElement("div");
+    hostRef.current.appendChild(target);
+    gwamoLoadYouTube().then((YT) => {
+      if (cancelled) return;
+      playerRef.current = new YT.Player(target, {
+        videoId,
+        playerVars: { autoplay: 1, mute: 1, controls: 0, disablekb: 1, fs: 0, rel: 0, playsinline: 1, iv_load_policy: 3, modestbranding: 1, ...(loop ? { loop: 1, playlist: videoId } : {}) },
+        events: {
+          onReady: () => { readyRef.current = true; apply(); },
+          onStateChange: (e) => { if (e.data === 0 && !loop && latest.current.onEnded) latest.current.onEnded(); },
+          onError: () => { if (latest.current.onError) latest.current.onError(); },
+        },
+      });
+    }).catch(() => { if (latest.current.onError) latest.current.onError(); });
+    return () => {
+      cancelled = true;
+      readyRef.current = false;
+      try { if (playerRef.current) playerRef.current.destroy(); } catch (e) { /* already gone */ }
+      playerRef.current = null;
+      target.remove();
+    };
+  }, [videoId, loop, apply]);
+  useEffect(() => { apply(); }, [soundOn, quiet, apply]);
+  return <div className="vr-media-yt" ref={hostRef} aria-hidden="true" />;
+}
+
+// ---- Sound & microphone: pick the mic (e.g. a Bluetooth headset) and, where the browser allows it, the speaker ----
+const VOICE_DEVICE_KEY = "gwamo-audio-device-";
+function VoiceAudioDevices({ room, lk, mediaEl, onClose }) {
+  const t = useT();
+  const sheetVp = useSheetViewport();
+  const [inputs, setInputs] = useState([]);
+  const [outputs, setOutputs] = useState([]);
+  const [active, setActive] = useState({ audioinput: "", audiooutput: "" });
+  const [msg, setMsg] = useState("");
+  const canPickOutput = typeof HTMLMediaElement !== "undefined" && "setSinkId" in HTMLMediaElement.prototype;
+  const load = useCallback(async () => {
+    try {
+      const ins = await lk.Room.getLocalDevices("audioinput", false);
+      setInputs(ins);
+      if (canPickOutput) setOutputs(await lk.Room.getLocalDevices("audiooutput", false));
+      setActive({ audioinput: room.getActiveDevice("audioinput") || "default", audiooutput: room.getActiveDevice("audiooutput") || "default" });
+    } catch (e) { setMsg(String(e?.message || "")); }
+  }, [lk, room, canPickOutput]);
+  useEffect(() => {
+    load();
+    const md = navigator.mediaDevices;
+    if (md && md.addEventListener) { md.addEventListener("devicechange", load); return () => md.removeEventListener("devicechange", load); }
+    return undefined;
+  }, [load]);
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  const choose = async (kind, deviceId) => {
+    setMsg("");
+    try {
+      await room.switchActiveDevice(kind, deviceId);
+      if (kind === "audiooutput" && mediaEl && mediaEl.setSinkId) await mediaEl.setSinkId(deviceId).catch(() => {});
+      try { localStorage.setItem(VOICE_DEVICE_KEY + kind, deviceId); } catch (e) { /* private mode */ }
+      setActive((a) => ({ ...a, [kind]: deviceId }));
+      setMsg(t("audio_saved"));
+    } catch (e) { setMsg(voiceMicMessage(e)); }
+  };
+  const label = (d, i) => (d.deviceId === "default" ? t("device_default") : d.label || t("device_unnamed", { n: i + 1 }));
+  const list = (kind, devices) => (
+    <div className="vr-device-list">
+      {devices.map((d, i) => (
+        <button type="button" key={d.deviceId || i} className={`vr-device${active[kind] === d.deviceId ? " is-current" : ""}`} aria-pressed={active[kind] === d.deviceId} onClick={() => choose(kind, d.deviceId)}>
+          <span aria-hidden="true">{/bluetooth|airpods|buds|headset|hands-free/i.test(d.label || "") ? "\u{1F3A7}" : kind === "audioinput" ? "\u{1F399}\uFE0F" : "\u{1F50A}"}</span>
+          <span className="vr-device-name">{label(d, i)}</span>
+        </button>
+      ))}
+    </div>
+  );
+  return (
+    <VoicePortal>
+      <div className={`voice-sheet-backdrop${sheetVp && sheetVp.height < 430 ? " is-compact" : ""}`} style={sheetVp} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+        <div className="voice-sheet" role="dialog" aria-modal="true" aria-label={t("audio_title")}>
+          <div className="voice-sheet-head">
+            <h2>{t("audio_title")}</h2>
+            <button type="button" className="voice-sheet-close" aria-label={t("close")} onClick={onClose}>{"\u2715"}</button>
+          </div>
+          <div className="voice-sheet-body">
+            <strong className="vr-device-head">{t("microphone")}</strong>
+            {list("audioinput", inputs)}
+            <strong className="vr-device-head">{t("speaker")}</strong>
+            {canPickOutput && outputs.length ? list("audiooutput", outputs) : <p className="voice-privacy">{t("audio_no_output")}</p>}
+            <p className="voice-privacy">{t("audio_tip")}</p>
+            <button type="button" className="voice-link" onClick={load}>{t("audio_refresh")}</button>
+            {msg && <div className="voice-banner is-info" role="status">{msg}</div>}
           </div>
         </div>
       </div>
@@ -816,6 +1005,9 @@ function OnlineVoiceLanding() {
   const [joinedRoom, setJoinedRoom] = useState(null);
   const [roomSheetOpen, setRoomSheetOpen] = useState(false);
   const [micLocked, setMicLocked] = useState(false); // an admin stopped this visitor from talking
+  const lkRef = useRef(null);
+  const [audioOpen, setAudioOpen] = useState(false);
+  const [ytQuiet, setYtQuiet] = useState(false);
   useEffect(() => {
     const root = document.documentElement;
     root.classList.add("vr-room-active");
@@ -939,6 +1131,7 @@ function OnlineVoiceLanding() {
     setMicLocked(Boolean(data.speak_locked));
 
     const lk = await import("livekit-client");
+    lkRef.current = lk;
     const { Room, RoomEvent, Track, DisconnectReason } = lk;
     const room = new Room({
       dynacast: true,
@@ -988,6 +1181,16 @@ function OnlineVoiceLanding() {
       });
     roomRef.current = room;
     await room.connect(data.url, data.token);
+    // Use the microphone / speaker this visitor chose last time (e.g. a Bluetooth headset), if it is still there.
+    for (const kind of ["audioinput", "audiooutput"]) {
+      try {
+        const saved = localStorage.getItem(VOICE_DEVICE_KEY + kind);
+        if (!saved || saved === "default") continue;
+        if (kind === "audiooutput" && !("setSinkId" in HTMLMediaElement.prototype)) continue;
+        const devices = await Room.getLocalDevices(kind, false);
+        if (devices.some((d) => d.deviceId === saved)) await room.switchActiveDevice(kind, saved);
+      } catch (e) { /* keep the phone default */ }
+    }
     if (room.localParticipant?.permissions) setMicLocked(room.localParticipant.permissions.canPublish === false);
     setStatus("connected");
     setNeedsAudioTap(!room.canPlaybackAudio);
@@ -1167,6 +1370,13 @@ function OnlineVoiceLanding() {
   }, [mediaItems, currentMedia]);
   useEffect(() => { setMediaFailed(false); }, [currentMedia && currentMedia.id]);
 
+  // YouTube backgrounds go quiet while someone talks and come back a moment after it is quiet again.
+  useEffect(() => {
+    if (anySpeaking) { setYtQuiet(true); return undefined; }
+    const timer = setTimeout(() => setYtQuiet(false), VOICE_DUCK_RESTORE_MS);
+    return () => clearTimeout(timer);
+  }, [anySpeaking]);
+
   // ---- Media follows the room: silent while anybody talks, back (as background) when it is quiet ----
   useEffect(() => {
     const el = mediaRef.current;
@@ -1213,7 +1423,7 @@ function OnlineVoiceLanding() {
   const roomLabel = `${currentRoom.emoji ? `${currentRoom.emoji} ` : ""}${currentRoom.name}`;
   const roomCount = live ? participants.length : (roomInfo.count ?? roomFromList?.count ?? null);
   const roomChips = voiceSortRooms(rooms);
-  const mediaIcon = currentMedia && currentMedia.kind === "video" ? "\u{1F3AC}" : "\u{1F3B5}";
+  const mediaIcon = currentMedia && currentMedia.kind !== "audio" ? "\u{1F3AC}" : "\u{1F3B5}";
 
   const entrySheet = (
     <VoicePortal>
@@ -1280,7 +1490,10 @@ function OnlineVoiceLanding() {
     <section className="online-voice-page vr-full">
       <div className="vr-bg" onContextMenu={(e) => e.preventDefault()}>
         {currentMedia ? (
-          currentMedia.kind === "video" ? (
+          currentMedia.kind === "youtube" ? (
+            <VoiceYouTubeBg key={currentMedia.id} url={currentMedia.url} soundOn={soundOn} quiet={ytQuiet}
+              loop={mediaItems.length < 2} onEnded={nextMedia} onError={() => setMediaFailed(true)} />
+          ) : currentMedia.kind === "video" ? (
             <video key={currentMedia.id} ref={mediaRef} className="vr-media-video" src={currentMedia.url} autoPlay muted playsInline webkit-playsinline="true" preload="auto"
               controlsList="nodownload noplaybackrate noremoteplayback" disablePictureInPicture disableRemotePlayback draggable={false} onContextMenu={(e) => e.preventDefault()}
               loop={mediaItems.length < 2} onEnded={nextMedia} onError={() => setMediaFailed(true)}
@@ -1356,7 +1569,7 @@ function OnlineVoiceLanding() {
       <div className="vr-media-bar" title={currentMedia && soundOn ? "Media goes quiet while someone is talking." : undefined}>
         <span className="vr-now">
           <VoiceTicker items={[
-            { icon: currentMedia ? mediaIcon : "\u{1F3B5}", text: currentMedia ? (currentMedia.name || (currentMedia.kind === "video" ? t("video") : t("music"))) : t("music_video") },
+            { icon: currentMedia ? mediaIcon : "\u{1F3B5}", text: currentMedia ? (currentMedia.name || (currentMedia.kind === "audio" ? t("music") : t("video"))) : t("music_video") },
             ...(noteAll ? [{ icon: "\u{1F4E2}", text: noteAll.replace(/\s*\n+\s*/g, " \u00b7 "), note: true }] : []),
             ...(currentRoom.note ? [{ icon: "\u{1F4E2}", text: currentRoom.note.replace(/\s*\n+\s*/g, " \u00b7 "), note: true }] : []),
           ]} />
@@ -1373,6 +1586,10 @@ function OnlineVoiceLanding() {
           <div className="vr-ctl">
             <button type="button" className="online-leave-button vr-leave" onClick={leave} aria-label="Leave conversation">{"\u2715"}</button>
             <span>{t("leave")}</span>
+          </div>
+          <div className="vr-ctl">
+            <button type="button" className="online-leave-button vr-leave vr-audio-btn" onClick={() => setAudioOpen(true)} aria-label={t("audio_title")} disabled={status !== "connected"}>{"\u{1F3A7}"}</button>
+            <span>{t("audio")}</span>
           </div>
           <div className="vr-ctl">
             <button type="button" className={`online-mic-button${micLocked ? " is-locked is-muted" : muted ? " is-muted" : " is-live"}`} onClick={toggleMic} disabled={status !== "connected" || micLocked} aria-pressed={!muted && !micLocked} aria-label={micLocked ? "Microphone paused by an admin" : muted ? "Unmute microphone" : "Mute microphone"}>
@@ -1407,6 +1624,9 @@ function OnlineVoiceLanding() {
       {mediaAdminOpen && (
         <VoiceMediaAdmin items={mediaItems} roomSlug={roomSlug} roomLabel={roomLabel} onClose={() => setMediaAdminOpen(false)}
           onChanged={(newId) => { loadMedia(); if (newId) setMediaId(newId); }} />
+      )}
+      {audioOpen && roomRef.current && lkRef.current && (
+        <VoiceAudioDevices room={roomRef.current} lk={lkRef.current} mediaEl={mediaRef.current} onClose={() => setAudioOpen(false)} />
       )}
       {roomSheetOpen && (
         <VoiceRoomSheet rooms={rooms.length ? rooms : [currentRoom]} current={roomSlug} total={roomsTotal ?? 0} live={live}
@@ -3011,6 +3231,16 @@ function HomeStylesInner() {
       .vr-room-chip b { min-width: 20px; padding: 1px 6px; border-radius: 999px; background: rgba(52, 211, 153, 0.2); color: #6ee7b7; font-size: 11.5px; text-align: center; }
       .vr-room-chip.is-current { border-color: #34d399; color: #fff; background: rgba(16, 185, 129, 0.28); }
       .vr-room-chip-all { color: #6ee7b7; }
+      .vr-media-yt { position: absolute; inset: 0; overflow: hidden; pointer-events: none; background: #000; }
+      .vr-media-yt iframe { position: absolute; top: 50%; left: 50%; width: max(100%, 177.78vh); height: max(100%, 56.25vw); transform: translate(-50%, -50%); border: 0; }
+      .vr-mode-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+      .vr-mode { min-height: 40px; border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 12px; color: #dfe8f8; background: rgba(255, 255, 255, 0.04); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+      .vr-mode.is-active { border-color: #34d399; color: #fff; background: rgba(16, 185, 129, 0.2); }
+      .vr-device-head { display: block; margin: 6px 0 8px; color: #e8f0ff; font-size: 14px; }
+      .vr-device-list { display: grid; gap: 6px; margin-bottom: 10px; }
+      .vr-device { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 12px; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 12px; color: #e8f0ff; background: rgba(255, 255, 255, 0.04); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+      .vr-device.is-current { border-color: #34d399; background: rgba(16, 185, 129, 0.16); }
+      .vr-device-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .gwamo-lang-row { display: flex; align-items: center; gap: 6px; padding: 8px 12px 10px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
       .gwamo-lang-btn { flex: 1 1 0; min-height: 36px; padding: 0 10px; border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 999px; color: #dfe8f8; background: transparent; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
       .gwamo-lang-btn.is-active { border-color: #34d399; color: #04211f; background: #34d399; }
