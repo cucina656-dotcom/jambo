@@ -54,11 +54,8 @@ const GWAMO_TEXT = {
     music_video: "Music & video", music: "Music", video: "Video", next: "Next", add_media: "Add media",
     leave: "Leave", tap_to_talk: "Tap to talk", mic_live: "Mic is live", mic_paused: "Mic paused by admin",
     mic_paused_msg: "An admin has paused your mic. You can still listen.",
-    audio: "Audio", audio_title: "Sound & microphone", microphone: "Microphone", speaker: "Speaker or headphones",
-    device_default: "Phone default", device_unnamed: "Device {n}", audio_saved: "Saved. Gwamo uses it next time too.",
-    audio_no_output: "On this phone the speaker is chosen by the phone itself (Bluetooth, headphones or loudspeaker).",
-    audio_tip: "Bluetooth tip: connect your speaker, radio or headset before you join. A Bluetooth speaker or radio without a microphone plays the room, and you talk through the phone's microphone. If the sound stays on the phone, turn Bluetooth off and on, then join again.",
-    audio_refresh: "Look for devices again",
+    listen: "Listen", listening: "Listening", stop: "Stop", listen_hint: "Hear the room without joining.",
+    listen_failed: "Could not start listening. Check your connection and try again.",
   },
   rw: {
     tab_online: "Ibyumba", tab_friends: "Inshuti", close: "Funga",
@@ -85,11 +82,8 @@ const GWAMO_TEXT = {
     music_video: "Indirimbo n'amashusho", music: "Indirimbo", video: "Amashusho", next: "Ikurikira", add_media: "Ongeraho media",
     leave: "Sohoka", tap_to_talk: "Kanda uvuge", mic_live: "Mikoro irafunguye", mic_paused: "Mikoro yahagaritswe n'umuyobozi",
     mic_paused_msg: "Umuyobozi yahagaritse mikoro yawe. Ushobora gukomeza kumva.",
-    audio: "Amajwi", audio_title: "Amajwi na mikoro", microphone: "Mikoro", speaker: "Indangururamajwi cyangwa ekuteri",
-    device_default: "Ibisanzwe bya telefoni", device_unnamed: "Igikoresho {n}", audio_saved: "Byabitswe. Gwamo izabikoresha n'ubutaha.",
-    audio_no_output: "Kuri iyi telefoni, aho amajwi asohokera ihitamo ubwayo (Bluetooth, ekuteri cyangwa indangururamajwi).",
-    audio_tip: "Inama kuri Bluetooth: huza indangururamajwi, radiyo cyangwa ekuteri mbere yo kwinjira. Indangururamajwi cyangwa radiyo ya Bluetooth idafite mikoro izumvikanisha icyumba, naho uvugire kuri mikoro ya telefoni. Niba amajwi agumye kuri telefoni, zimya Bluetooth uyongere uyicane, hanyuma wongere winjire.",
-    audio_refresh: "Ongera ushakishe ibikoresho",
+    listen: "Umva", listening: "Urimo kumva", stop: "Hagarika", listen_hint: "Umva ibiganiro utinjiye.",
+    listen_failed: "Ntibishobotse gutangira kumva. Reba interineti yawe wongere ugerageze.",
   },
 };
 const GwamoLangContext = createContext("en");
@@ -795,79 +789,6 @@ function VoiceYouTubeBg({ url, soundOn, quiet, loop, onEnded, onError }) {
   return <div className="vr-media-yt" ref={hostRef} aria-hidden="true" />;
 }
 
-// ---- Sound & microphone: pick the mic (e.g. a Bluetooth headset) and, where the browser allows it, the speaker ----
-const VOICE_DEVICE_KEY = "gwamo-audio-device-";
-function VoiceAudioDevices({ room, lk, mediaEl, onClose }) {
-  const t = useT();
-  const sheetVp = useSheetViewport();
-  const [inputs, setInputs] = useState([]);
-  const [outputs, setOutputs] = useState([]);
-  const [active, setActive] = useState({ audioinput: "", audiooutput: "" });
-  const [msg, setMsg] = useState("");
-  const canPickOutput = typeof HTMLMediaElement !== "undefined" && "setSinkId" in HTMLMediaElement.prototype;
-  const load = useCallback(async () => {
-    try {
-      const ins = await lk.Room.getLocalDevices("audioinput", false);
-      setInputs(ins);
-      if (canPickOutput) setOutputs(await lk.Room.getLocalDevices("audiooutput", false));
-      setActive({ audioinput: room.getActiveDevice("audioinput") || "default", audiooutput: room.getActiveDevice("audiooutput") || "default" });
-    } catch (e) { setMsg(String(e?.message || "")); }
-  }, [lk, room, canPickOutput]);
-  useEffect(() => {
-    load();
-    const md = navigator.mediaDevices;
-    if (md && md.addEventListener) { md.addEventListener("devicechange", load); return () => md.removeEventListener("devicechange", load); }
-    return undefined;
-  }, [load]);
-  useEffect(() => {
-    const onKey = (e) => { if (e.key === "Escape") onClose(); };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-  const choose = async (kind, deviceId) => {
-    setMsg("");
-    try {
-      await room.switchActiveDevice(kind, deviceId);
-      if (kind === "audiooutput" && mediaEl && mediaEl.setSinkId) await mediaEl.setSinkId(deviceId).catch(() => {});
-      try { localStorage.setItem(VOICE_DEVICE_KEY + kind, deviceId); } catch (e) { /* private mode */ }
-      setActive((a) => ({ ...a, [kind]: deviceId }));
-      setMsg(t("audio_saved"));
-    } catch (e) { setMsg(voiceMicMessage(e)); }
-  };
-  const label = (d, i) => (d.deviceId === "default" ? t("device_default") : d.label || t("device_unnamed", { n: i + 1 }));
-  const list = (kind, devices) => (
-    <div className="vr-device-list">
-      {devices.map((d, i) => (
-        <button type="button" key={d.deviceId || i} className={`vr-device${active[kind] === d.deviceId ? " is-current" : ""}`} aria-pressed={active[kind] === d.deviceId} onClick={() => choose(kind, d.deviceId)}>
-          <span aria-hidden="true">{/bluetooth|airpods|buds|headset|hands-free/i.test(d.label || "") ? "\u{1F3A7}" : kind === "audioinput" ? "\u{1F399}\uFE0F" : "\u{1F50A}"}</span>
-          <span className="vr-device-name">{label(d, i)}</span>
-        </button>
-      ))}
-    </div>
-  );
-  return (
-    <VoicePortal>
-      <div className={`voice-sheet-backdrop${sheetVp && sheetVp.height < 430 ? " is-compact" : ""}`} style={sheetVp} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-        <div className="voice-sheet" role="dialog" aria-modal="true" aria-label={t("audio_title")}>
-          <div className="voice-sheet-head">
-            <h2>{t("audio_title")}</h2>
-            <button type="button" className="voice-sheet-close" aria-label={t("close")} onClick={onClose}>{"\u2715"}</button>
-          </div>
-          <div className="voice-sheet-body">
-            <strong className="vr-device-head">{t("microphone")}</strong>
-            {list("audioinput", inputs)}
-            <strong className="vr-device-head">{t("speaker")}</strong>
-            {canPickOutput && outputs.length ? list("audiooutput", outputs) : <p className="voice-privacy">{t("audio_no_output")}</p>}
-            <p className="voice-privacy">{t("audio_tip")}</p>
-            <button type="button" className="voice-link" onClick={load}>{t("audio_refresh")}</button>
-            {msg && <div className="voice-banner is-info" role="status">{msg}</div>}
-          </div>
-        </div>
-      </div>
-    </VoicePortal>
-  );
-}
-
 // "Choose a room": every open interest room with how many people are talking in it.
 function VoiceRoomSheet({ rooms, current, total, live, onPick, onClose }) {
   const t = useT();
@@ -1005,9 +926,13 @@ function OnlineVoiceLanding() {
   const [joinedRoom, setJoinedRoom] = useState(null);
   const [roomSheetOpen, setRoomSheetOpen] = useState(false);
   const [micLocked, setMicLocked] = useState(false); // an admin stopped this visitor from talking
-  const lkRef = useRef(null);
-  const [audioOpen, setAudioOpen] = useState(false);
   const [ytQuiet, setYtQuiet] = useState(false);
+  // Listen without joining (hidden, hear-only)
+  const listenRef = useRef(null);
+  const listenHostRef = useRef(null);
+  const [listening, setListening] = useState(false);
+  const [listenBusy, setListenBusy] = useState(false);
+  const [listenSpeaking, setListenSpeaking] = useState(false);
   useEffect(() => {
     const root = document.documentElement;
     root.classList.add("vr-room-active");
@@ -1027,7 +952,7 @@ function OnlineVoiceLanding() {
 
   const me = participants.find((p) => p.isLocal);
   const muted = me ? me.muted : true;
-  const anySpeaking = participants.some((p) => p.speaking);
+  const anySpeaking = participants.some((p) => p.speaking) || (listening && listenSpeaking);
 
   // ---- Open rooms with live counts (refreshed while the page is visible) ----
   useEffect(() => {
@@ -1112,7 +1037,55 @@ function OnlineVoiceLanding() {
     return () => { window.removeEventListener("pagehide", onHide); leavingRef.current = true; teardown(); };
   }, [teardown]);
 
+  const stopListening = useCallback(() => {
+    const room = listenRef.current;
+    listenRef.current = null;
+    if (room) { try { room.removeAllListeners(); room.disconnect(); } catch (e) { /* already closed */ } }
+    if (listenHostRef.current) listenHostRef.current.innerHTML = "";
+    setListening(false);
+    setListenSpeaking(false);
+  }, []);
+
+  const startListening = useCallback(async () => {
+    setListenBusy(true);
+    setFormError("");
+    try {
+      const res = await fetch(`${API_URL}/api/voice/listen`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ room: roomSlugRef.current })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) throw new Error(data.error || data.message || "");
+      const { Room, RoomEvent, Track } = await import("livekit-client");
+      const room = new Room({ adaptiveStream: true });
+      room
+        .on(RoomEvent.TrackSubscribed, (track) => {
+          if (track.kind !== Track.Kind.Audio || listenRef.current !== room) return;
+          const el = track.attach();
+          if (listenHostRef.current) listenHostRef.current.appendChild(el);
+        })
+        .on(RoomEvent.TrackUnsubscribed, (track) => { track.detach().forEach((el) => el.remove()); })
+        .on(RoomEvent.ActiveSpeakersChanged, (speakers) => { if (listenRef.current === room) setListenSpeaking(speakers.length > 0); })
+        .on(RoomEvent.Disconnected, () => {
+          if (listenRef.current === room) { listenRef.current = null; setListening(false); setListenSpeaking(false); }
+        });
+      listenRef.current = room;
+      await room.connect(data.url, data.token, { autoSubscribe: true });
+      await room.startAudio().catch(() => {});
+      setListening(true);
+      setSoundOn(true);
+    } catch (e) {
+      stopListening();
+      setFormError(e?.message || t("listen_failed"));
+    } finally {
+      setListenBusy(false);
+    }
+  }, [stopListening, t]);
+
+  // Leaving the page stops listening.
+  useEffect(() => () => stopListening(), [stopListening]);
+
   const connectRoom = useCallback(async () => {
+    stopListening();
     const s = sessionRef.current;
     const res = await fetch(`${API_URL}/api/voice/join`, {
       method: "POST",
@@ -1131,7 +1104,6 @@ function OnlineVoiceLanding() {
     setMicLocked(Boolean(data.speak_locked));
 
     const lk = await import("livekit-client");
-    lkRef.current = lk;
     const { Room, RoomEvent, Track, DisconnectReason } = lk;
     const room = new Room({
       dynacast: true,
@@ -1181,16 +1153,6 @@ function OnlineVoiceLanding() {
       });
     roomRef.current = room;
     await room.connect(data.url, data.token);
-    // Use the microphone / speaker this visitor chose last time (e.g. a Bluetooth headset), if it is still there.
-    for (const kind of ["audioinput", "audiooutput"]) {
-      try {
-        const saved = localStorage.getItem(VOICE_DEVICE_KEY + kind);
-        if (!saved || saved === "default") continue;
-        if (kind === "audiooutput" && !("setSinkId" in HTMLMediaElement.prototype)) continue;
-        const devices = await Room.getLocalDevices(kind, false);
-        if (devices.some((d) => d.deviceId === saved)) await room.switchActiveDevice(kind, saved);
-      } catch (e) { /* keep the phone default */ }
-    }
     if (room.localParticipant?.permissions) setMicLocked(room.localParticipant.permissions.canPublish === false);
     setStatus("connected");
     setNeedsAudioTap(!room.canPlaybackAudio);
@@ -1327,7 +1289,11 @@ function OnlineVoiceLanding() {
     const already = slug === roomSlugRef.current;
     roomSlugRef.current = slug;
     setRoomSlug(slug);
-    if (phase !== "live" || already) return;
+    if (phase !== "live") {
+      if (listenRef.current && !already) { stopListening(); startListening(); }
+      return;
+    }
+    if (already) return;
     leavingRef.current = true;
     teardown();
     setParticipants([]);
@@ -1580,16 +1546,13 @@ function OnlineVoiceLanding() {
 
       {/* Remote audio elements are attached here (kept in the DOM, visually hidden). */}
       <div ref={audioHostRef} className="voice-audio-host" aria-hidden="true"></div>
+      <div ref={listenHostRef} className="voice-audio-host" aria-hidden="true"></div>
 
       {live ? (
         <div className="voice-controls" role="group" aria-label="Microphone controls">
           <div className="vr-ctl">
             <button type="button" className="online-leave-button vr-leave" onClick={leave} aria-label="Leave conversation">{"\u2715"}</button>
             <span>{t("leave")}</span>
-          </div>
-          <div className="vr-ctl">
-            <button type="button" className="online-leave-button vr-leave vr-audio-btn" onClick={() => setAudioOpen(true)} aria-label={t("audio_title")} disabled={status !== "connected"}>{"\u{1F3A7}"}</button>
-            <span>{t("audio")}</span>
           </div>
           <div className="vr-ctl">
             <button type="button" className={`online-mic-button${micLocked ? " is-locked is-muted" : muted ? " is-muted" : " is-live"}`} onClick={toggleMic} disabled={status !== "connected" || micLocked} aria-pressed={!muted && !micLocked} aria-label={micLocked ? "Microphone paused by an admin" : muted ? "Unmute microphone" : "Mute microphone"}>
@@ -1613,9 +1576,18 @@ function OnlineVoiceLanding() {
             </div>
           )}
           {formError && !askOpen && <div className="voice-banner is-bad" role="alert">{formError}</div>}
-          <button type="button" className="online-join-button" onClick={() => { setFormError(""); setAskOpen(true); }} disabled={!configured || phase === "connecting"}>
-            {!configured ? t("opening_soon") : phase === "connecting" ? t("connecting") : `\u{1F399}\uFE0F ${t("join_room", { room: roomLabel })}`}
-          </button>
+          <div className="vr-join-row">
+            <button type="button" className={`vr-listen-btn${listening ? " is-on" : ""}`} onClick={listening ? stopListening : startListening}
+              disabled={!configured || listenBusy || phase === "connecting"} aria-pressed={listening}
+              aria-label={listening ? `${t("listening")} \u00b7 ${t("stop")}` : `${t("listen")}: ${t("listen_hint")}`}>
+              <span className="vr-listen-icon" aria-hidden="true">{"\u{1F3A7}"}</span>
+              <span>{listenBusy ? t("connecting") : listening ? t("stop") : t("listen")}</span>
+            </button>
+            <button type="button" className="online-join-button" onClick={() => { setFormError(""); setAskOpen(true); }} disabled={!configured || phase === "connecting"}>
+              {!configured ? t("opening_soon") : phase === "connecting" ? t("connecting") : `\u{1F399}\uFE0F ${t("join_room", { room: roomLabel })}`}
+            </button>
+          </div>
+          {listening && <small className="vr-listening-note" role="status">{"\u{1F3A7}"} {t("listening")} {"\u00b7"} {currentRoom.name}</small>}
           <small className="voice-mic-note">{roomsTotal ? t("talking_all", { n: roomsTotal }) : ""}{hasSaved ? t("welcome_back_user", { name: username }) : t("quick_join")}</small>
         </div>
       )}
@@ -1624,9 +1596,6 @@ function OnlineVoiceLanding() {
       {mediaAdminOpen && (
         <VoiceMediaAdmin items={mediaItems} roomSlug={roomSlug} roomLabel={roomLabel} onClose={() => setMediaAdminOpen(false)}
           onChanged={(newId) => { loadMedia(); if (newId) setMediaId(newId); }} />
-      )}
-      {audioOpen && roomRef.current && lkRef.current && (
-        <VoiceAudioDevices room={roomRef.current} lk={lkRef.current} mediaEl={mediaRef.current} onClose={() => setAudioOpen(false)} />
       )}
       {roomSheetOpen && (
         <VoiceRoomSheet rooms={rooms.length ? rooms : [currentRoom]} current={roomSlug} total={roomsTotal ?? 0} live={live}
@@ -3231,16 +3200,20 @@ function HomeStylesInner() {
       .vr-room-chip b { min-width: 20px; padding: 1px 6px; border-radius: 999px; background: rgba(52, 211, 153, 0.2); color: #6ee7b7; font-size: 11.5px; text-align: center; }
       .vr-room-chip.is-current { border-color: #34d399; color: #fff; background: rgba(16, 185, 129, 0.28); }
       .vr-room-chip-all { color: #6ee7b7; }
+      .vr-join-row { display: flex; gap: 10px; align-items: stretch; }
+      .vr-join-row .online-join-button { flex: 1 1 auto; min-width: 0; }
+      .vr-listen-btn { flex: 0 0 auto; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-width: 64px; min-height: 50px; padding: 4px 12px; border: 1px solid rgba(110, 231, 183, 0.5); border-radius: 16px; color: #d1fae5; background: rgba(3, 12, 26, 0.82); font: inherit; font-size: 11.5px; font-weight: 800; cursor: pointer; }
+      .vr-listen-icon { font-size: 20px; line-height: 1; }
+      .vr-listen-btn.is-on { border-color: #34d399; color: #04211f; background: #34d399; box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.6); animation: vr-listen-pulse 1.8s ease-out infinite; }
+      .vr-listen-btn:disabled { opacity: 0.6; cursor: default; }
+      .vr-listening-note { display: block; margin-top: 2px; color: #6ee7b7; font-size: 12px; font-weight: 700; text-align: center; }
+      @keyframes vr-listen-pulse { 0% { box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.55); } 100% { box-shadow: 0 0 0 14px rgba(52, 211, 153, 0); } }
+      @media (prefers-reduced-motion: reduce) { .vr-listen-btn.is-on { animation: none; } }
       .vr-media-yt { position: absolute; inset: 0; overflow: hidden; pointer-events: none; background: #000; }
       .vr-media-yt iframe { position: absolute; top: 50%; left: 50%; width: max(100%, 177.78vh); height: max(100%, 56.25vw); transform: translate(-50%, -50%); border: 0; }
       .vr-mode-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
       .vr-mode { min-height: 40px; border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 12px; color: #dfe8f8; background: rgba(255, 255, 255, 0.04); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
       .vr-mode.is-active { border-color: #34d399; color: #fff; background: rgba(16, 185, 129, 0.2); }
-      .vr-device-head { display: block; margin: 6px 0 8px; color: #e8f0ff; font-size: 14px; }
-      .vr-device-list { display: grid; gap: 6px; margin-bottom: 10px; }
-      .vr-device { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 12px; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 12px; color: #e8f0ff; background: rgba(255, 255, 255, 0.04); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
-      .vr-device.is-current { border-color: #34d399; background: rgba(16, 185, 129, 0.16); }
-      .vr-device-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .gwamo-lang-row { display: flex; align-items: center; gap: 6px; padding: 8px 12px 10px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
       .gwamo-lang-btn { flex: 1 1 0; min-height: 36px; padding: 0 10px; border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 999px; color: #dfe8f8; background: transparent; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
       .gwamo-lang-btn.is-active { border-color: #34d399; color: #04211f; background: #34d399; }
