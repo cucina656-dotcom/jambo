@@ -30,7 +30,7 @@ const GWAMO_LANGS = [
 ];
 const GWAMO_TEXT = {
   en: {
-    tab_online: "Rooms", tab_friends: "Friends",
+    tab_online: "Rooms", tab_friends: "Friends", close: "Close",
     tagline: "Talk. Connect. Make friends.",
     menu_about: "About Gwamo", menu_help: "Help", menu_privacy: "Privacy policy", menu_language: "Language",
     live: "LIVE CONVERSATION", opening_soon_caps: "OPENING SOON", opening_soon: "Opening soon",
@@ -56,7 +56,7 @@ const GWAMO_TEXT = {
     mic_paused_msg: "An admin has paused your mic. You can still listen.",
   },
   rw: {
-    tab_online: "Ibyumba", tab_friends: "Inshuti",
+    tab_online: "Ibyumba", tab_friends: "Inshuti", close: "Funga",
     tagline: "Ganira. Menyana. Gira inshuti.",
     menu_about: "Ibyerekeye Gwamo", menu_help: "Ubufasha", menu_privacy: "Ibanga ry'amakuru", menu_language: "Ururimi",
     live: "IKIGANIRO KIRI KUBA", opening_soon_caps: "BIRAZA VUBA", opening_soon: "Biraza vuba",
@@ -100,41 +100,56 @@ function useT() {
   }, [lang]);
 }
 
+// About / Help / Privacy in both languages. Room names are not listed here on purpose:
+// rooms are managed in King, so this text stays right when rooms are renamed.
 const INFO_CONTENT = {
   about: {
     title: "About Gwamo",
     eyebrow: "Talk first. Then become friends.",
     body:
-      "Gwamo is where people meet through real conversation. Join a live room about something you love, talk or just listen, and turn the people you click with into friends.",
+      "Gwamo is where people meet through real conversation. Join a live room about something you care about, talk or just listen, and turn the people you click with into friends.",
     sections: [
-      {
-        title: "\u{1F399}\uFE0F Live rooms",
-        body: "Rooms for Music, Sports, Faith, Relationship, Politics, Business and more. Pick one, listen in, and tap the mic when you want to talk.",
-      },
-      {
-        title: "\u{1F44B} Make friends",
-        body: "Play the Friend Game, share your vibe and interests, and find people who match you.",
-      },
-      {
-        title: "\u{1F4D6} Friendship Stories",
-        body: "Real friendships that started on Gwamo.",
-      },
-      {
-        title: "\u{1F6E1}\uFE0F Safe by design",
-        body: "Your phone number stays private. Moderators can pause, remove or block anyone who breaks the rules.",
-      },
+      { title: "\u{1F399}\uFE0F Live rooms", body: "Pick a room from the list on the Rooms screen, listen in, and tap the mic when you want to talk. Each room has its own people, music and videos." },
+      { title: "\u{1F44B} Make friends", body: "Play the Friend Game, share your vibe and interests, and find people who match you." },
+      { title: "\u{1F4D6} Friendship Stories", body: "Real friendships that started on Gwamo." },
+      { title: "\u{1F6E1}\uFE0F Safe by design", body: "Your phone number stays private. Moderators can pause, remove or block anyone who breaks the rules." },
     ],
   },
   help: {
     title: "Help",
     body:
-      "Rooms: pick a room with the chips above the Join button, then tap Join. You join muted; tap the mic to talk. Tap the room name at the top to switch rooms. Friends: tap Find Friends to play the Friend Game and create your friend card.",
+      "Rooms: pick a room with the chips above the Join button (or tap All rooms), then tap Join. You join muted; tap the mic to talk. Tap the room name at the top to switch rooms. Friends: tap Find Friends to play the Friend Game and create your friend card.",
   },
   privacy: {
     title: "Privacy Policy",
     eyebrow: "Your safety and trust matter.",
     body:
       "Gwamo asks for your phone number so each person is real and so moderators can stop abuse. Other people only see your username, photo or country flag, and what you put on your friend card. We never sell your data. Contact the Gwamo team to have your data deleted.",
+  },
+};
+const INFO_CONTENT_RW = {
+  about: {
+    title: "Ibyerekeye Gwamo",
+    eyebrow: "Banza muganire. Hanyuma mube inshuti.",
+    body:
+      "Gwamo ni ahantu abantu bahurira binyuze mu biganiro nyabyo. Injira mu cyumba kivuga ku kintu ukunda, uvuge cyangwa wumve gusa, maze abo muhuje bakubere inshuti.",
+    sections: [
+      { title: "\u{1F399}\uFE0F Ibyumba by'ibiganiro", body: "Hitamo icyumba ku rutonde ruri ahanditse Ibyumba, wumve ibiganiro, maze ukande kuri mikoro igihe ushaka kuvuga. Buri cyumba gifite abantu bacyo, indirimbo n'amashusho byacyo." },
+      { title: "\u{1F44B} Gira inshuti", body: "Kina umukino w'inshuti, ugaragaze uko wiyumva n'ibyo ukunda, maze ubone abantu muhuje." },
+      { title: "\u{1F4D6} Inkuru z'ubucuti", body: "Inkuru z'ubucuti nyabwo bwatangiriye kuri Gwamo." },
+      { title: "\u{1F6E1}\uFE0F Umutekano", body: "Nimero yawe ya telefoni ntigaragara. Abayobozi bashobora guhagarika, gusohora cyangwa gukumira uwica amategeko." },
+    ],
+  },
+  help: {
+    title: "Ubufasha",
+    body:
+      "Ibyumba: hitamo icyumba hejuru ya buto yo kwinjira (cyangwa ukande Ibyumba byose), hanyuma ukande Injira. Winjira mikoro ifunze; kanda kuri mikoro kugira ngo uvuge. Kanda ku izina ry'icyumba hejuru kugira ngo uhindure icyumba. Inshuti: kanda Shaka inshuti ukine umukino w'inshuti, ukore ikarita yawe.",
+  },
+  privacy: {
+    title: "Ibanga ry'amakuru",
+    eyebrow: "Umutekano wawe n'icyizere cyawe ni ingenzi.",
+    body:
+      "Gwamo isaba nimero yawe ya telefoni kugira ngo buri muntu abe ari umuntu nyawe, kandi abayobozi bashobore guhagarika abahohotera abandi. Abandi babona izina ryawe, ifoto cyangwa ibendera ry'igihugu cyawe, n'ibyo washyize ku ikarita yawe y'inshuti gusa. Ntitujya tugurisha amakuru yawe. Vugana n'itsinda rya Gwamo niba ushaka ko amakuru yawe asibwa.",
   },
 };
 
@@ -1432,7 +1447,10 @@ function RoundFlag({ flag, className = "" }) {
 
 const InfoModal = memo(({ topic, onClose }) => {
   useEscapeToClose(onClose);
-  const content = INFO_CONTENT[topic] || INFO_CONTENT.about;
+  const lang = useContext(GwamoLangContext);
+  const t = useT();
+  const pages = lang === "rw" ? INFO_CONTENT_RW : INFO_CONTENT;
+  const content = pages[topic] || pages.about;
   return (
     <div className="modal-overlay" onClick={onClose}>
       <div className="modal-card" onClick={(event) => event.stopPropagation()}>
@@ -1454,7 +1472,7 @@ const InfoModal = memo(({ topic, onClose }) => {
             </div>
           ) : null}
         </div>
-        <button type="button" className="cancel-button" onClick={onClose}>Close</button>
+        <button type="button" className="cancel-button" onClick={onClose}>{t("close")}</button>
       </div>
     </div>
   );
