@@ -63,7 +63,7 @@ const GWAMO_TEXT = {
     menu_about: "Ibyerekeye Gwamo", menu_help: "Ubufasha", menu_privacy: "Ibanga ry'amakuru", menu_language: "Ururimi",
     live: "IKIGANIRO KIRI KUBA", opening_soon_caps: "BIRAZA VUBA", opening_soon: "Biraza vuba",
     all_rooms: "Ibyumba byose", choose_room: "Hitamo icyumba",
-    join_room: "Injira muri {room}", welcome_back_room: "Murakaza neza \u00b7 {room}",
+    join_room: "Injira {room}", welcome_back_room: "Murakaza neza \u00b7 {room}",
     join_now: "Injira ubu", continue_as: "Komeza nka {name}", connecting: "Birahuza\u2026",
     talking_all: ({ n }) => `Abantu ${n} bari kuganira mu byumba byose. `,
     talking_all_sheet: ({ n }) => `Abantu ${n} bari kuganira mu byumba byose.`,
