@@ -1,7 +1,9 @@
 ﻿import SocialLifeLanding from "../components/social/SocialLifeLanding";
 import { createPortal } from "react-dom";
 import {
+  createContext,
   useCallback,
+  useContext,
   useEffect,
   useId,
   useMemo,
@@ -19,6 +21,84 @@ const CATEGORY_TABS = [
   { key: "social-life", label: "Friends", emoji: "\u{1F44B}" },
 ];
 const HOME_TAB_KEY = "gwamo-home-tab";
+
+// ---- Languages: English and Kinyarwanda (chosen in the menu, remembered on this phone) ----
+const GWAMO_LANG_KEY = "gwamo-lang";
+const GWAMO_LANGS = [
+  { code: "en", label: "English" },
+  { code: "rw", label: "Kinyarwanda" },
+];
+const GWAMO_TEXT = {
+  en: {
+    tab_online: "Rooms", tab_friends: "Friends",
+    tagline: "Talk. Connect. Make friends.",
+    menu_about: "About Gwamo", menu_help: "Help", menu_privacy: "Privacy policy", menu_language: "Language",
+    live: "LIVE CONVERSATION", opening_soon_caps: "OPENING SOON", opening_soon: "Opening soon",
+    all_rooms: "All rooms", choose_room: "Choose a room",
+    join_room: "Join {room}", welcome_back_room: "Welcome back \u00b7 {room}",
+    join_now: "Join now", continue_as: "Continue as {name}", connecting: "Connecting\u2026",
+    talking_all: ({ n }) => `${n} ${n === 1 ? "person" : "people"} talking across all rooms. `,
+    talking_all_sheet: ({ n }) => `${n} ${n === 1 ? "person is" : "people are"} talking across all rooms.`,
+    moves_you: " Picking another room moves you there.",
+    n_talking: "{n} talking", be_first: "Be the first", youre_here: "You're here", selected: "Selected",
+    welcome_back_user: "Welcome back, {name}.", quick_join: "Quick join, no account needed.",
+    welcome_back_name: "Welcome back, {name}", not_you: "Not you? Edit",
+    phone: "Phone number", username: "Username", shown_to_others: "(shown to others)", your_name: "Your name",
+    profile_photo: "Profile photo", optional: "(optional)", looks_good: "Looks good.", no_photo: "No photo? Your country flag is used.",
+    uploading: "Uploading\u2026", change: "Change", add: "Add", remove: "Remove",
+    privacy_note: "Your phone number stays private. Others only see your username and photo or flag.",
+    muted_note: "You join muted. Your microphone is only on when you tap the mic.",
+    no_video: "This phone cannot show this video, but you can still hear it.",
+    reconnecting: "Reconnecting\u2026", connection_lost: "Connection lost. Trying to get you back in\u2026", rejoin: "Rejoin",
+    tap_sound_on: "Tap to turn on sound", tap_for_sound: "Tap for sound",
+    music_video: "Music & video", music: "Music", video: "Video", next: "Next", add_media: "Add media",
+    leave: "Leave", tap_to_talk: "Tap to talk", mic_live: "Mic is live", mic_paused: "Mic paused by admin",
+    mic_paused_msg: "An admin has paused your mic. You can still listen.",
+  },
+  rw: {
+    tab_online: "Ibyumba", tab_friends: "Inshuti",
+    tagline: "Ganira. Menyana. Gira inshuti.",
+    menu_about: "Ibyerekeye Gwamo", menu_help: "Ubufasha", menu_privacy: "Ibanga ry'amakuru", menu_language: "Ururimi",
+    live: "IKIGANIRO KIRI KUBA", opening_soon_caps: "BIRAZA VUBA", opening_soon: "Biraza vuba",
+    all_rooms: "Ibyumba byose", choose_room: "Hitamo icyumba",
+    join_room: "Injira muri {room}", welcome_back_room: "Murakaza neza \u00b7 {room}",
+    join_now: "Injira ubu", continue_as: "Komeza nka {name}", connecting: "Birahuza\u2026",
+    talking_all: ({ n }) => `Abantu ${n} bari kuganira mu byumba byose. `,
+    talking_all_sheet: ({ n }) => `Abantu ${n} bari kuganira mu byumba byose.`,
+    moves_you: " Nuhitamo ikindi cyumba, urahita ukijyamo.",
+    n_talking: "{n} bari kuganira", be_first: "Ba uwa mbere", youre_here: "Uri hano", selected: "Cyatoranyijwe",
+    welcome_back_user: "Murakaza neza nanone, {name}.", quick_join: "Injira vuba, nta konti ikenewe.",
+    welcome_back_name: "Murakaza neza nanone, {name}", not_you: "Si wowe? Hindura",
+    phone: "Nimero ya telefoni", username: "Izina", shown_to_others: "(abandi bazaribona)", your_name: "Izina ryawe",
+    profile_photo: "Ifoto yawe", optional: "(si ngombwa)", looks_good: "Ni byiza.", no_photo: "Nta foto? Hazakoreshwa ibendera ry'igihugu cyawe.",
+    uploading: "Birimo koherezwa\u2026", change: "Hindura", add: "Ongeraho", remove: "Kuraho",
+    privacy_note: "Nimero yawe ya telefoni ntigaragara. Abandi babona izina ryawe n'ifoto cyangwa ibendera gusa.",
+    muted_note: "Winjira mikoro ifunze. Ifunguka gusa iyo ukanze kuri mikoro.",
+    no_video: "Iyi telefoni ntishobora kwerekana aya mashusho, ariko urumva amajwi.",
+    reconnecting: "Birongera guhuza\u2026", connection_lost: "Interineti yacitse. Turagerageza kukugarura\u2026", rejoin: "Ongera winjire",
+    tap_sound_on: "Kanda ufungure amajwi", tap_for_sound: "Kanda wumve amajwi",
+    music_video: "Indirimbo n'amashusho", music: "Indirimbo", video: "Amashusho", next: "Ikurikira", add_media: "Ongeraho media",
+    leave: "Sohoka", tap_to_talk: "Kanda uvuge", mic_live: "Mikoro irafunguye", mic_paused: "Mikoro yahagaritswe n'umuyobozi",
+    mic_paused_msg: "Umuyobozi yahagaritse mikoro yawe. Ushobora gukomeza kumva.",
+  },
+};
+const GwamoLangContext = createContext("en");
+function gwamoStartLang() {
+  try {
+    const saved = localStorage.getItem(GWAMO_LANG_KEY);
+    if (GWAMO_LANGS.some((l) => l.code === saved)) return saved;
+  } catch (error) { /* private mode */ }
+  const nav = typeof navigator !== "undefined" ? String(navigator.language || "").toLowerCase() : "";
+  return nav.startsWith("rw") || nav.startsWith("kin") ? "rw" : "en";
+}
+function useT() {
+  const lang = useContext(GwamoLangContext);
+  return useCallback((key, vars = {}) => {
+    const value = (GWAMO_TEXT[lang] && GWAMO_TEXT[lang][key]) ?? GWAMO_TEXT.en[key] ?? key;
+    if (typeof value === "function") return value(vars);
+    return String(value).replace(/\{(\w+)\}/g, (match, name) => (vars[name] !== undefined ? vars[name] : match));
+  }, [lang]);
+}
 
 const INFO_CONTENT = {
   about: {
@@ -82,6 +162,12 @@ function Home() {
     }
   });
   const [showInfoModal, setShowInfoModal] = useState(null);
+  const [lang, setLang] = useState(gwamoStartLang);
+  const chooseLang = useCallback((code) => {
+    setLang(code);
+    try { localStorage.setItem(GWAMO_LANG_KEY, code); } catch (error) { /* private mode */ }
+  }, []);
+  useEffect(() => { document.documentElement.lang = lang === "rw" ? "rw" : "en"; }, [lang]);
 
   const openTab = useCallback((key) => {
     setActiveCategory(key);
@@ -89,9 +175,11 @@ function Home() {
     window.scrollTo(0, 0);
   }, []);
 
+  const tabText = GWAMO_TEXT[lang] || GWAMO_TEXT.en;
   return (
+    <GwamoLangContext.Provider value={lang}>
     <div className={`home-page${activeCategory === "social-life" ? " is-social-life-mode" : ""}`}>
-      <GwamoTopBar onOpenInfo={setShowInfoModal} />
+      <GwamoTopBar onOpenInfo={setShowInfoModal} lang={lang} onLang={chooseLang} />
       {activeCategory === "online" ? <OnlineVoiceLanding /> : <SocialLifeLanding />}
       {showInfoModal && <InfoModal topic={showInfoModal} onClose={() => setShowInfoModal(null)} />}
       <nav className="bottom-nav" aria-label="Primary">
@@ -107,7 +195,7 @@ function Home() {
                 aria-current={isActive ? "page" : undefined}
               >
                 <span className="bottom-nav-icon" aria-hidden="true">{tab.emoji}</span>
-                <span>{tab.label}</span>
+                <span>{tab.key === "online" ? tabText.tab_online : tab.key === "social-life" ? tabText.tab_friends : tab.label}</span>
               </button>
             );
           })}
@@ -115,10 +203,12 @@ function Home() {
       </nav>
       <HomeStyles />
     </div>
+    </GwamoLangContext.Provider>
   );
 }
 
-const GwamoTopBar = memo(function GwamoTopBar({ onOpenInfo }) {
+const GwamoTopBar = memo(function GwamoTopBar({ onOpenInfo, lang, onLang }) {
+  const t = useT();
   const [showMenu, setShowMenu] = useState(false);
   const closeMenu = () => setShowMenu(false);
   const open = (topic) => () => { closeMenu(); onOpenInfo(topic); };
@@ -127,7 +217,7 @@ const GwamoTopBar = memo(function GwamoTopBar({ onOpenInfo }) {
       <div className="feedx-topbar-inner">
         <div className="gwamo-brand">
           <h1 className="feedx-logo">Gwamo</h1>
-          <span className="gwamo-tagline">Talk. Connect. Make friends.</span>
+          <span className="gwamo-tagline">{t("tagline")}</span>
         </div>
         <div className="topbar-actions">
           <button type="button" className="menu-button" onClick={() => setShowMenu((value) => !value)} aria-label="Menu" aria-haspopup="true" aria-expanded={showMenu}>
@@ -136,9 +226,15 @@ const GwamoTopBar = memo(function GwamoTopBar({ onOpenInfo }) {
           {showMenu && <div className="dropdown-backdrop" onClick={closeMenu} aria-hidden="true" />}
           {showMenu && (
             <div className="dropdown-menu account-dropdown">
-              <button type="button" className="dropdown-item" onClick={open("about")}><Info size={18} aria-hidden="true" />About Gwamo</button>
-              <button type="button" className="dropdown-item" onClick={open("help")}><HelpCircle size={18} aria-hidden="true" />Help</button>
-              <button type="button" className="dropdown-item" onClick={open("privacy")}><ShieldCheck size={18} aria-hidden="true" />Privacy policy</button>
+              <div className="gwamo-lang-row" role="group" aria-label={t("menu_language")}>
+                <span aria-hidden="true">{"\u{1F310}"}</span>
+                {GWAMO_LANGS.map((l) => (
+                  <button type="button" key={l.code} className={`gwamo-lang-btn${lang === l.code ? " is-active" : ""}`} aria-pressed={lang === l.code} onClick={() => { onLang(l.code); closeMenu(); }}>{l.label}</button>
+                ))}
+              </div>
+              <button type="button" className="dropdown-item" onClick={open("about")}><Info size={18} aria-hidden="true" />{t("menu_about")}</button>
+              <button type="button" className="dropdown-item" onClick={open("help")}><HelpCircle size={18} aria-hidden="true" />{t("menu_help")}</button>
+              <button type="button" className="dropdown-item" onClick={open("privacy")}><ShieldCheck size={18} aria-hidden="true" />{t("menu_privacy")}</button>
             </div>
           )}
         </div>
@@ -570,6 +666,7 @@ function VoiceMediaAdmin({ items, roomSlug, roomLabel, onClose, onChanged }) {
 
 // "Choose a room": every open interest room with how many people are talking in it.
 function VoiceRoomSheet({ rooms, current, total, live, onPick, onClose }) {
+  const t = useT();
   const sheetVp = useSheetViewport();
   useEffect(() => {
     const onKey = (e) => { if (e.key === "Escape") onClose(); };
@@ -580,22 +677,22 @@ function VoiceRoomSheet({ rooms, current, total, live, onPick, onClose }) {
   return (
     <VoicePortal>
       <div className={`voice-sheet-backdrop${sheetVp && sheetVp.height < 430 ? " is-compact" : ""}`} style={sheetVp} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-        <div className="voice-sheet vr-room-sheet" role="dialog" aria-modal="true" aria-label="Choose a room">
+        <div className="voice-sheet vr-room-sheet" role="dialog" aria-modal="true" aria-label={t("choose_room")}>
           <div className="voice-sheet-head">
-            <h2>Choose a room</h2>
+            <h2>{t("choose_room")}</h2>
             <button type="button" className="voice-sheet-close" aria-label="Close" onClick={onClose}>{"\u2715"}</button>
           </div>
           <div className="voice-sheet-body">
             <p className="vr-room-sheet-note">
-              {total} {total === 1 ? "person is" : "people are"} talking across all rooms.{live ? " Picking another room moves you there." : ""}
+              {t("talking_all_sheet", { n: total })}{live ? t("moves_you") : ""}
             </p>
             <div className="vr-room-grid">
               {sorted.map((r) => (
                 <button type="button" key={r.slug} className={`vr-room-card${r.slug === current ? " is-current" : ""}`} onClick={() => onPick(r.slug)} aria-pressed={r.slug === current}>
                   <span className="vr-room-emoji" aria-hidden="true">{r.emoji || "\u{1F4AC}"}</span>
                   <span className="vr-room-name">{r.name}</span>
-                  <span className="vr-room-count">{r.count > 0 ? `${r.count} talking` : "Be the first"}</span>
-                  {r.slug === current && <span className="vr-room-here">{live ? "You're here" : "Selected"}</span>}
+                  <span className="vr-room-count">{r.count > 0 ? t("n_talking", { n: r.count }) : t("be_first")}</span>
+                  {r.slug === current && <span className="vr-room-here">{live ? t("youre_here") : t("selected")}</span>}
                 </button>
               ))}
             </div>
@@ -670,6 +767,7 @@ function VoiceTicker({ items }) {
 }
 
 function OnlineVoiceLanding() {
+  const t = useT();
   const saved = useMemo(() => voiceReadJson(VOICE_PROFILE_KEY), []);
   const [phase, setPhase] = useState("entry"); // entry | connecting | live
   const sheetVp = useSheetViewport();
@@ -971,7 +1069,7 @@ function OnlineVoiceLanding() {
   const toggleMic = async () => {
     const room = roomRef.current;
     if (!room || status !== "connected") return;
-    if (micLocked) { setRoomError("An admin has paused your mic. You can still listen."); return; }
+    if (micLocked) { setRoomError(t("mic_paused_msg")); return; }
     try {
       await room.localParticipant.setMicrophoneEnabled(muted);
       setRoomError("");
@@ -1105,9 +1203,9 @@ function OnlineVoiceLanding() {
   const entrySheet = (
     <VoicePortal>
       <div className={`voice-sheet-backdrop${sheetVp && sheetVp.height < 430 ? " is-compact" : ""}`} style={sheetVp} onFocus={sheetFocusIn} onMouseDown={(e) => { if (e.target === e.currentTarget && phase !== "connecting") setAskOpen(false); }}>
-        <div className="voice-entry voice-sheet" role="dialog" aria-modal="true" aria-label="Join the conversation">
+        <div className="voice-entry voice-sheet" role="dialog" aria-modal="true" aria-label={t("join_room", { room: roomLabel })}>
           <div className="voice-sheet-head">
-            <h2>{showWelcomeBack ? `Welcome back \u00b7 ${roomLabel}` : `Join ${roomLabel}`}</h2>
+            <h2>{showWelcomeBack ? t("welcome_back_room", { room: roomLabel }) : t("join_room", { room: roomLabel })}</h2>
             <button type="button" className="voice-sheet-close" aria-label="Close" onClick={() => setAskOpen(false)} disabled={phase === "connecting"}>{"\u2715"}</button>
           </div>
           <div className="voice-sheet-body">
@@ -1115,14 +1213,14 @@ function OnlineVoiceLanding() {
               <div className="voice-welcome-back">
                 <VoiceAvatar avatar={photoPreview} flag={savedFlag} size={64} label={username} />
                 <div>
-                  <strong>Welcome back, {username}</strong>
+                  <strong>{t("welcome_back_name", { name: username })}</strong>
                   <small>{selectedOpt?.flag} {selectedOpt?.dial} {"\u2022\u2022\u2022"} {String(effNational).slice(-3)}</small>
                 </div>
-                <button type="button" className="voice-link" onClick={switchUser}>Not you? Edit</button>
+                <button type="button" className="voice-link" onClick={switchUser}>{t("not_you")}</button>
               </div>
             ) : (
               <form className="voice-form" onSubmit={(e) => { e.preventDefault(); join(); }} noValidate>
-                <label className="voice-label" htmlFor="voice-phone">Phone number</label>
+                <label className="voice-label" htmlFor="voice-phone">{t("phone")}</label>
                 <div className="voice-phone-row">
                   <div className="voice-country">
                     <span className="voice-country-flag" aria-hidden="true">{selectedOpt?.flag}</span>
@@ -1134,29 +1232,29 @@ function OnlineVoiceLanding() {
                   <input id="voice-phone" type="tel" inputMode="tel" autoComplete="tel-national" placeholder="788 123 456" value={national} onChange={(e) => onPhoneChange(e.target.value)} />
                 </div>
 
-                <label className="voice-label" htmlFor="voice-username">Username <small>(shown to others)</small></label>
-                <input id="voice-username" className="voice-input" type="text" maxLength={30} autoComplete="nickname" placeholder="Your name" value={username} onChange={(e) => setUsername(e.target.value)} />
+                <label className="voice-label" htmlFor="voice-username">{t("username")} <small>{t("shown_to_others")}</small></label>
+                <input id="voice-username" className="voice-input" type="text" maxLength={30} autoComplete="nickname" placeholder={t("your_name")} value={username} onChange={(e) => setUsername(e.target.value)} />
 
                 <div className="voice-photo-row">
                   <VoiceAvatar avatar={photoPreview} flag={savedFlag} size={52} label="Your avatar" />
                   <div className="voice-photo-copy">
-                    <strong>Profile photo <small>(optional)</small></strong>
-                    <span>{photoPreview ? "Looks good." : "No photo? Your country flag is used."}</span>
+                    <strong>{t("profile_photo")} <small>{t("optional")}</small></strong>
+                    <span>{photoPreview ? t("looks_good") : t("no_photo")}</span>
                   </div>
-                  <label className="voice-photo-btn" htmlFor={photoInputId}>{photoBusy ? "Uploading\u2026" : photoPreview ? "Change" : "Add"}</label>
+                  <label className="voice-photo-btn" htmlFor={photoInputId}>{photoBusy ? t("uploading") : photoPreview ? t("change") : t("add")}</label>
                   <input id={photoInputId} type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={onPhotoPick} hidden />
-                  {photoPreview && !photoBusy && <button type="button" className="voice-link" onClick={removePhoto}>Remove</button>}
+                  {photoPreview && !photoBusy && <button type="button" className="voice-link" onClick={removePhoto}>{t("remove")}</button>}
                 </div>
-                <p className="voice-privacy">Your phone number stays private. Others only see your username and photo or flag.</p>
+                <p className="voice-privacy">{t("privacy_note")}</p>
               </form>
             )}
             {formError && <div className="voice-banner is-bad" role="alert">{formError}</div>}
           </div>
           <div className="voice-sheet-foot">
             <button type="button" className="online-join-button" onClick={join} disabled={phase === "connecting" || photoBusy || !configured}>
-              {phase === "connecting" ? "Connecting\u2026" : !configured ? "Opening soon" : showWelcomeBack ? `\u{1F399}\uFE0F Continue as ${username}` : "\u{1F399}\uFE0F Join now"}
+              {phase === "connecting" ? t("connecting") : !configured ? t("opening_soon") : showWelcomeBack ? `\u{1F399}\uFE0F ${t("continue_as", { name: username })}` : `\u{1F399}\uFE0F ${t("join_now")}`}
             </button>
-            <small className="voice-mic-note">You join muted. Your microphone is only on when you tap the mic.</small>
+            <small className="voice-mic-note">{t("muted_note")}</small>
           </div>
         </div>
       </div>
@@ -1200,7 +1298,7 @@ function OnlineVoiceLanding() {
         <h1 className="vr-sr">Open Conversation</h1>
         <div className="online-live-status">
           <span className="online-live-dot"></span>
-          {configured ? "LIVE CONVERSATION" : "OPENING SOON"}
+          {configured ? t("live") : t("opening_soon_caps")}
         </div>
         <button type="button" className="online-participant-count vr-room-pill" onClick={() => setRoomSheetOpen(true)}
           aria-label={`Room: ${currentRoom.name}. ${roomCount ?? 0} in this room. Change room`}>
@@ -1215,17 +1313,17 @@ function OnlineVoiceLanding() {
 
       <div className="vr-notices">
         {noPicture && currentMedia && currentMedia.kind === "video" && (
-          <div className="voice-banner is-warn vr-novideo" role="status">This phone cannot show this video, but you can still hear it.</div>
+          <div className="voice-banner is-warn vr-novideo" role="status">{t("no_video")}</div>
         )}
         {live && status !== "connected" && (
           <div className={`voice-banner ${status === "lost" ? "is-bad" : "is-warn"}`} role="status">
-            <span>{status === "reconnecting" ? "Reconnecting\u2026" : "Connection lost. Trying to get you back in\u2026"}</span>
-            {status === "lost" && <button type="button" onClick={manualRejoin}>Rejoin</button>}
+            <span>{status === "reconnecting" ? t("reconnecting") : t("connection_lost")}</span>
+            {status === "lost" && <button type="button" onClick={manualRejoin}>{t("rejoin")}</button>}
           </div>
         )}
         {live && needsAudioTap && (
           <button type="button" className="voice-banner is-info voice-tap-audio" onClick={enableSound}>
-            {"\u{1F50A}"} Tap to turn on sound
+            {"\u{1F50A}"} {t("tap_sound_on")}
           </button>
         )}
         {roomError && <div className="voice-banner is-warn" role="alert">{roomError}</div>}
@@ -1237,19 +1335,19 @@ function OnlineVoiceLanding() {
 
 
       {currentMedia && !soundOn && !mediaFailed && (
-        <div className="vr-sound-row"><button type="button" className="vr-sound-btn" onClick={() => setSoundOn(true)}>{"\u{1F50A}"} Tap for sound</button></div>
+        <div className="vr-sound-row"><button type="button" className="vr-sound-btn" onClick={() => setSoundOn(true)}>{"\u{1F50A}"} {t("tap_for_sound")}</button></div>
       )}
 
       <div className="vr-media-bar" title={currentMedia && soundOn ? "Media goes quiet while someone is talking." : undefined}>
         <span className="vr-now">
           <VoiceTicker items={[
-            { icon: currentMedia ? mediaIcon : "\u{1F3B5}", text: currentMedia ? (currentMedia.name || (currentMedia.kind === "video" ? "Video" : "Music")) : "Music & video" },
+            { icon: currentMedia ? mediaIcon : "\u{1F3B5}", text: currentMedia ? (currentMedia.name || (currentMedia.kind === "video" ? t("video") : t("music"))) : t("music_video") },
             ...(noteAll ? [{ icon: "\u{1F4E2}", text: noteAll.replace(/\s*\n+\s*/g, " \u00b7 "), note: true }] : []),
             ...(currentRoom.note ? [{ icon: "\u{1F4E2}", text: currentRoom.note.replace(/\s*\n+\s*/g, " \u00b7 "), note: true }] : []),
           ]} />
         </span>
-        {mediaItems.length > 1 && <button type="button" className="vr-chip" onClick={nextMedia}>{"\u23ED"} Next</button>}
-        <button type="button" className="vr-chip vr-add" onClick={() => setMediaAdminOpen(true)}>{"\uFF0B"} Add media</button>
+        {mediaItems.length > 1 && <button type="button" className="vr-chip" onClick={nextMedia}>{"\u23ED"} {t("next")}</button>}
+        <button type="button" className="vr-chip vr-add" onClick={() => setMediaAdminOpen(true)}>{"\uFF0B"} {t("add_media")}</button>
       </div>
 
       {/* Remote audio elements are attached here (kept in the DOM, visually hidden). */}
@@ -1259,19 +1357,19 @@ function OnlineVoiceLanding() {
         <div className="voice-controls" role="group" aria-label="Microphone controls">
           <div className="vr-ctl">
             <button type="button" className="online-leave-button vr-leave" onClick={leave} aria-label="Leave conversation">{"\u2715"}</button>
-            <span>Leave</span>
+            <span>{t("leave")}</span>
           </div>
           <div className="vr-ctl">
             <button type="button" className={`online-mic-button${micLocked ? " is-locked is-muted" : muted ? " is-muted" : " is-live"}`} onClick={toggleMic} disabled={status !== "connected" || micLocked} aria-pressed={!muted && !micLocked} aria-label={micLocked ? "Microphone paused by an admin" : muted ? "Unmute microphone" : "Mute microphone"}>
               <VrMicIcon off={muted || micLocked} />
             </button>
-            <span className={micLocked ? "is-locked" : muted ? "" : "is-live"}>{micLocked ? "Mic paused by admin" : muted ? "Tap to talk" : "Mic is live"}</span>
+            <span className={micLocked ? "is-locked" : muted ? "" : "is-live"}>{micLocked ? t("mic_paused") : muted ? t("tap_to_talk") : t("mic_live")}</span>
           </div>
         </div>
       ) : (
         <div className="voice-controls vr-join-dock">
           {configured && roomChips.length > 0 && (
-            <div className="vr-rooms-row" role="group" aria-label="Choose a room">
+            <div className="vr-rooms-row" role="group" aria-label={t("choose_room")}>
               {roomChips.map((r) => (
                 <button type="button" key={r.slug} className={`vr-room-chip${r.slug === roomSlug ? " is-current" : ""}`} onClick={() => pickRoom(r.slug)} aria-pressed={r.slug === roomSlug}>
                   <span aria-hidden="true">{r.emoji || "\u{1F4AC}"}</span>
@@ -1279,14 +1377,14 @@ function OnlineVoiceLanding() {
                   {r.count > 0 && <b>{r.count}</b>}
                 </button>
               ))}
-              <button type="button" className="vr-room-chip vr-room-chip-all" onClick={() => setRoomSheetOpen(true)}>All rooms {"\u25B8"}</button>
+              <button type="button" className="vr-room-chip vr-room-chip-all" onClick={() => setRoomSheetOpen(true)}>{t("all_rooms")} {"\u25B8"}</button>
             </div>
           )}
           {formError && !askOpen && <div className="voice-banner is-bad" role="alert">{formError}</div>}
           <button type="button" className="online-join-button" onClick={() => { setFormError(""); setAskOpen(true); }} disabled={!configured || phase === "connecting"}>
-            {!configured ? "Opening soon" : phase === "connecting" ? "Connecting\u2026" : `\u{1F399}\uFE0F Join ${roomLabel}`}
+            {!configured ? t("opening_soon") : phase === "connecting" ? t("connecting") : `\u{1F399}\uFE0F ${t("join_room", { room: roomLabel })}`}
           </button>
-          <small className="voice-mic-note">{roomsTotal ? `${roomsTotal} ${roomsTotal === 1 ? "person" : "people"} talking across all rooms. ` : ""}{hasSaved ? `Welcome back, ${username}.` : "Quick join, no account needed."}</small>
+          <small className="voice-mic-note">{roomsTotal ? t("talking_all", { n: roomsTotal }) : ""}{hasSaved ? t("welcome_back_user", { name: username }) : t("quick_join")}</small>
         </div>
       )}
 
@@ -2895,6 +2993,9 @@ function HomeStylesInner() {
       .vr-room-chip b { min-width: 20px; padding: 1px 6px; border-radius: 999px; background: rgba(52, 211, 153, 0.2); color: #6ee7b7; font-size: 11.5px; text-align: center; }
       .vr-room-chip.is-current { border-color: #34d399; color: #fff; background: rgba(16, 185, 129, 0.28); }
       .vr-room-chip-all { color: #6ee7b7; }
+      .gwamo-lang-row { display: flex; align-items: center; gap: 6px; padding: 8px 12px 10px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
+      .gwamo-lang-btn { flex: 1 1 0; min-height: 36px; padding: 0 10px; border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 999px; color: #dfe8f8; background: transparent; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+      .gwamo-lang-btn.is-active { border-color: #34d399; color: #04211f; background: #34d399; }
       /* Media name box = ticker for the media name and admin notes */
       .online-voice-page.vr-full .vr-now { position: relative; overflow: hidden; }
       .vr-ticker { position: relative; display: block; flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; -webkit-mask-image: linear-gradient(to right, transparent 0, #000 10px, #000 calc(100% - 14px), transparent 100%); mask-image: linear-gradient(to right, transparent 0, #000 10px, #000 calc(100% - 14px), transparent 100%); }
