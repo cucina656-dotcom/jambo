@@ -63,7 +63,7 @@ const GWAMO_TEXT = {
     menu_about: "Ibyerekeye Gwamo", menu_help: "Ubufasha", menu_privacy: "Ibanga ry'amakuru", menu_language: "Ururimi",
     live: "IKIGANIRO KIRI KUBA", opening_soon_caps: "BIRAZA VUBA", opening_soon: "Biraza vuba",
     all_rooms: "Ibyumba byose", choose_room: "Hitamo icyumba",
-    join_room: "Injira {room}", welcome_back_room: "Murakaza neza \u00b7 {room}",
+    join_room: "Injira muri {room}", welcome_back_room: "Murakaza neza \u00b7 {room}",
     join_now: "Injira ubu", continue_as: "Komeza nka {name}", connecting: "Birahuza\u2026",
     talking_all: ({ n }) => `Abantu ${n} bari kuganira mu byumba byose. `,
     talking_all_sheet: ({ n }) => `Abantu ${n} bari kuganira mu byumba byose.`,
@@ -264,7 +264,24 @@ const GwamoTopBar = memo(function GwamoTopBar({ onOpenInfo, lang, onLang }) {
 
 const VOICE_PROFILE_KEY = "gwamo-voice-profile";
 const VOICE_ROOM_KEY = "gwamo-voice-room";
-const VOICE_FALLBACK_ROOM = { slug: "general", name: "General", emoji: "\u{1F30D}", count: 0, sort_order: 0 };
+const VOICE_FALLBACK_ROOM = { slug: "general", name: "Love", emoji: "\u2764\uFE0F", count: 0, sort_order: 0 };
+// Room names are saved in English; in Kinyarwanda these known names are shown translated.
+// A name typed in King that is not in this list is shown as typed.
+const VOICE_ROOM_NAMES_RW = {
+  "love": "Urukundo",
+  "friendship": "Ubucuti",
+  "money": "Amafaranga",
+  "success": "Intsinzi",
+  "recognition": "Kumenyekana",
+  "happiness": "Ibyishimo",
+  "adventure": "Ubuzima bushya",
+  "opportunities": "Amahirwe"
+};
+function voiceRoomLabel(room, lang) {
+  if (!room || lang !== "rw") return room;
+  const rw = VOICE_ROOM_NAMES_RW[String(room.name || "").trim().toLowerCase()];
+  return rw ? { ...room, name: rw } : room;
+}
 // Busiest rooms first; rooms with the same number keep the order set in King.
 function voiceSortRooms(rooms) {
   return [...(rooms || [])].sort((a, b) => (Number(b.count) || 0) - (Number(a.count) || 0) || (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0));
@@ -892,6 +909,7 @@ function VoiceTicker({ items }) {
 }
 
 function OnlineVoiceLanding() {
+  const roomLang = useContext(GwamoLangContext);
   const t = useT();
   const saved = useMemo(() => voiceReadJson(VOICE_PROFILE_KEY), []);
   const [phase, setPhase] = useState("entry"); // entry | connecting | live
@@ -918,7 +936,8 @@ function OnlineVoiceLanding() {
   const [mediaFailed, setMediaFailed] = useState(false);
   const [noPicture, setNoPicture] = useState(false);
   // Interest rooms
-  const [rooms, setRooms] = useState([]);
+  const [roomsSaved, setRooms] = useState([]);
+  const rooms = useMemo(() => roomsSaved.map((r) => voiceRoomLabel(r, roomLang)), [roomsSaved, roomLang]);
   const [roomsTotal, setRoomsTotal] = useState(null);
   const [noteAll, setNoteAll] = useState("");
   const [roomSlug, setRoomSlug] = useState(() => { try { return localStorage.getItem(VOICE_ROOM_KEY) || "general"; } catch (e) { return "general"; } });
@@ -1385,7 +1404,7 @@ function OnlineVoiceLanding() {
 
   const people = live ? participants : roomInfo.participants;
   const roomFromList = rooms.find((r) => r.slug === roomSlug);
-  const currentRoom = roomFromList || (joinedRoom && joinedRoom.slug === roomSlug ? joinedRoom : null) || (roomSlug === "general" ? VOICE_FALLBACK_ROOM : { ...VOICE_FALLBACK_ROOM, slug: roomSlug, name: roomSlug });
+  const currentRoom = roomFromList || voiceRoomLabel((joinedRoom && joinedRoom.slug === roomSlug ? joinedRoom : null) || (roomSlug === "general" ? VOICE_FALLBACK_ROOM : { ...VOICE_FALLBACK_ROOM, slug: roomSlug, name: roomSlug }), roomLang);
   const roomLabel = `${currentRoom.emoji ? `${currentRoom.emoji} ` : ""}${currentRoom.name}`;
   const roomCount = live ? participants.length : (roomInfo.count ?? roomFromList?.count ?? null);
   const roomChips = voiceSortRooms(rooms);
