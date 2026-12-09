@@ -950,8 +950,9 @@ function OnlineVoiceLanding() {
   const listenRef = useRef(null);
   const listenHostRef = useRef(null);
   const [listening, setListening] = useState(false);
-  const [listenBusy, setListenBusy] = useState(false);
   const [listenSpeaking, setListenSpeaking] = useState(false);
+  const [listenBlocked, setListenBlocked] = useState(false); // browser wants one tap before playing sound
+  const listenGenRef = useRef(0);
   useEffect(() => {
     const root = document.documentElement;
     root.classList.add("vr-room-active");
@@ -1057,17 +1058,19 @@ function OnlineVoiceLanding() {
   }, [teardown]);
 
   const stopListening = useCallback(() => {
+    listenGenRef.current += 1;
     const room = listenRef.current;
     listenRef.current = null;
     if (room) { try { room.removeAllListeners(); room.disconnect(); } catch (e) { /* already closed */ } }
     if (listenHostRef.current) listenHostRef.current.innerHTML = "";
     setListening(false);
     setListenSpeaking(false);
+    setListenBlocked(false);
   }, []);
 
+  // Visitors hear the live talk automatically: a hidden, hear-only connection to the room on screen.
   const startListening = useCallback(async () => {
-    setListenBusy(true);
-    setFormError("");
+    const gen = ++listenGenRef.current;
     try {
       const res = await fetch(`${API_URL}/api/voice/listen`, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ room: roomSlugRef.current })
@@ -1075,6 +1078,7 @@ function OnlineVoiceLanding() {
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.success) throw new Error(data.error || data.message || "");
       const { Room, RoomEvent, Track } = await import("livekit-client");
+      if (gen !== listenGenRef.current) return; // room changed or visitor joined meanwhile
       const room = new Room({ adaptiveStream: true });
       room
         .on(RoomEvent.TrackSubscribed, (track) => {
@@ -1084,21 +1088,42 @@ function OnlineVoiceLanding() {
         })
         .on(RoomEvent.TrackUnsubscribed, (track) => { track.detach().forEach((el) => el.remove()); })
         .on(RoomEvent.ActiveSpeakersChanged, (speakers) => { if (listenRef.current === room) setListenSpeaking(speakers.length > 0); })
+        .on(RoomEvent.AudioPlaybackStatusChanged, () => { if (listenRef.current === room) setListenBlocked(!room.canPlaybackAudio); })
         .on(RoomEvent.Disconnected, () => {
-          if (listenRef.current === room) { listenRef.current = null; setListening(false); setListenSpeaking(false); }
+          if (listenRef.current === room) { listenRef.current = null; setListening(false); setListenSpeaking(false); setListenBlocked(false); }
         });
       listenRef.current = room;
       await room.connect(data.url, data.token, { autoSubscribe: true });
+      if (gen !== listenGenRef.current) { try { room.removeAllListeners(); room.disconnect(); } catch (e) { /* ignore */ } return; }
       await room.startAudio().catch(() => {});
+      setListenBlocked(!room.canPlaybackAudio);
       setListening(true);
-      setSoundOn(true);
     } catch (e) {
-      stopListening();
-      setFormError(e?.message || t("listen_failed"));
-    } finally {
-      setListenBusy(false);
+      if (gen === listenGenRef.current) {
+        const room = listenRef.current;
+        listenRef.current = null;
+        if (room) { try { room.removeAllListeners(); room.disconnect(); } catch (er) { /* ignore */ } }
+        setListening(false);
+      }
     }
-  }, [stopListening, t]);
+  }, []);
+
+  // Start hearing the room on screen as soon as the visitor is on the Rooms screen (not joined).
+  const roomsConfigured = roomInfo.configured !== false;
+  useEffect(() => {
+    if (phase !== "entry" || !roomsConfigured) return undefined;
+    startListening();
+    return () => stopListening();
+  }, [phase, roomSlug, roomsConfigured, startListening, stopListening]);
+
+  // Browsers only play sound after the visitor touches the page once: the first touch anywhere turns the talk on.
+  useEffect(() => {
+    if (!listenBlocked) return undefined;
+    const unlock = () => { listenRef.current?.startAudio().then(() => setListenBlocked(!listenRef.current?.canPlaybackAudio)).catch(() => {}); };
+    document.addEventListener("pointerdown", unlock, true);
+    document.addEventListener("keydown", unlock, true);
+    return () => { document.removeEventListener("pointerdown", unlock, true); document.removeEventListener("keydown", unlock, true); };
+  }, [listenBlocked]);
 
   // Leaving the page stops listening.
   useEffect(() => () => stopListening(), [stopListening]);
@@ -1308,10 +1333,7 @@ function OnlineVoiceLanding() {
     const already = slug === roomSlugRef.current;
     roomSlugRef.current = slug;
     setRoomSlug(slug);
-    if (phase !== "live") {
-      if (listenRef.current && !already) { stopListening(); startListening(); }
-      return;
-    }
+    if (phase !== "live") return; // hearing follows the room automatically
     if (already) return;
     leavingRef.current = true;
     teardown();
@@ -1547,8 +1569,8 @@ function OnlineVoiceLanding() {
       </div>
 
 
-      {currentMedia && !soundOn && !mediaFailed && (
-        <div className="vr-sound-row"><button type="button" className="vr-sound-btn" onClick={() => setSoundOn(true)}>{"\u{1F50A}"} {t("tap_for_sound")}</button></div>
+      {((currentMedia && !soundOn && !mediaFailed) || (listenBlocked && phase === "entry")) && (
+        <div className="vr-sound-row"><button type="button" className="vr-sound-btn" onClick={() => { setSoundOn(true); listenRef.current?.startAudio().catch(() => {}); }}>{"\u{1F50A}"} {t("tap_for_sound")}</button></div>
       )}
 
       <div className="vr-media-bar" title={currentMedia && soundOn ? "Media goes quiet while someone is talking." : undefined}>
@@ -1595,18 +1617,9 @@ function OnlineVoiceLanding() {
             </div>
           )}
           {formError && !askOpen && <div className="voice-banner is-bad" role="alert">{formError}</div>}
-          <div className="vr-join-row">
-            <button type="button" className={`vr-listen-btn${listening ? " is-on" : ""}`} onClick={listening ? stopListening : startListening}
-              disabled={!configured || listenBusy || phase === "connecting"} aria-pressed={listening}
-              aria-label={listening ? `${t("listening")} \u00b7 ${t("stop")}` : `${t("listen")}: ${t("listen_hint")}`}>
-              <span className="vr-listen-icon" aria-hidden="true">{"\u{1F3A7}"}</span>
-              <span>{listenBusy ? t("connecting") : listening ? t("stop") : t("listen")}</span>
-            </button>
-            <button type="button" className="online-join-button" onClick={() => { setFormError(""); setAskOpen(true); }} disabled={!configured || phase === "connecting"}>
-              {!configured ? t("opening_soon") : phase === "connecting" ? t("connecting") : `\u{1F399}\uFE0F ${t("join_room", { room: roomLabel })}`}
-            </button>
-          </div>
-          {listening && <small className="vr-listening-note" role="status">{"\u{1F3A7}"} {t("listening")} {"\u00b7"} {currentRoom.name}</small>}
+          <button type="button" className="online-join-button" onClick={() => { setFormError(""); setAskOpen(true); }} disabled={!configured || phase === "connecting"}>
+            {!configured ? t("opening_soon") : phase === "connecting" ? t("connecting") : `\u{1F399}\uFE0F ${t("join_room", { room: roomLabel })}`}
+          </button>
           <small className="voice-mic-note">{roomsTotal ? t("talking_all", { n: roomsTotal }) : ""}{hasSaved ? t("welcome_back_user", { name: username }) : t("quick_join")}</small>
         </div>
       )}
@@ -3219,15 +3232,6 @@ function HomeStylesInner() {
       .vr-room-chip b { min-width: 20px; padding: 1px 6px; border-radius: 999px; background: rgba(52, 211, 153, 0.2); color: #6ee7b7; font-size: 11.5px; text-align: center; }
       .vr-room-chip.is-current { border-color: #34d399; color: #fff; background: rgba(16, 185, 129, 0.28); }
       .vr-room-chip-all { color: #6ee7b7; }
-      .vr-join-row { display: flex; gap: 10px; align-items: stretch; }
-      .vr-join-row .online-join-button { flex: 1 1 auto; min-width: 0; }
-      .vr-listen-btn { flex: 0 0 auto; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-width: 64px; min-height: 50px; padding: 4px 12px; border: 1px solid rgba(110, 231, 183, 0.5); border-radius: 16px; color: #d1fae5; background: rgba(3, 12, 26, 0.82); font: inherit; font-size: 11.5px; font-weight: 800; cursor: pointer; }
-      .vr-listen-icon { font-size: 20px; line-height: 1; }
-      .vr-listen-btn.is-on { border-color: #34d399; color: #04211f; background: #34d399; box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.6); animation: vr-listen-pulse 1.8s ease-out infinite; }
-      .vr-listen-btn:disabled { opacity: 0.6; cursor: default; }
-      .vr-listening-note { display: block; margin-top: 2px; color: #6ee7b7; font-size: 12px; font-weight: 700; text-align: center; }
-      @keyframes vr-listen-pulse { 0% { box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.55); } 100% { box-shadow: 0 0 0 14px rgba(52, 211, 153, 0); } }
-      @media (prefers-reduced-motion: reduce) { .vr-listen-btn.is-on { animation: none; } }
       .vr-media-yt { position: absolute; inset: 0; overflow: hidden; pointer-events: none; background: #000; }
       .vr-media-yt iframe { position: absolute; top: 50%; left: 50%; width: max(100%, 177.78vh); height: max(100%, 56.25vw); transform: translate(-50%, -50%); border: 0; }
       .vr-mode-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
