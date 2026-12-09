@@ -951,6 +951,7 @@ function OnlineVoiceLanding() {
   const listenHostRef = useRef(null);
   const [listening, setListening] = useState(false);
   const [listenSpeaking, setListenSpeaking] = useState(false);
+  const [listenPeople, setListenPeople] = useState(null); // people seen by the hear-only connection (with talking sign)
   const [listenBlocked, setListenBlocked] = useState(false); // browser wants one tap before playing sound
   const listenGenRef = useRef(0);
   useEffect(() => {
@@ -1066,6 +1067,7 @@ function OnlineVoiceLanding() {
     setListening(false);
     setListenSpeaking(false);
     setListenBlocked(false);
+    setListenPeople(null);
   }, []);
 
   // Visitors hear the live talk automatically: a hidden, hear-only connection to the room on screen.
@@ -1079,15 +1081,25 @@ function OnlineVoiceLanding() {
       if (!res.ok || !data.success) throw new Error(data.error || data.message || "");
       const { Room, RoomEvent, Track } = await import("livekit-client");
       if (gen !== listenGenRef.current) return; // room changed or visitor joined meanwhile
-      const room = new Room({ adaptiveStream: true });
+      const room = new Room();
+      const syncPeople = () => {
+        if (listenRef.current !== room) return;
+        setListenPeople(voiceSnapshot(room, null).filter((p) => !p.isLocal));
+      };
       room
         .on(RoomEvent.TrackSubscribed, (track) => {
           if (track.kind !== Track.Kind.Audio || listenRef.current !== room) return;
           const el = track.attach();
           if (listenHostRef.current) listenHostRef.current.appendChild(el);
+          syncPeople();
         })
-        .on(RoomEvent.TrackUnsubscribed, (track) => { track.detach().forEach((el) => el.remove()); })
-        .on(RoomEvent.ActiveSpeakersChanged, (speakers) => { if (listenRef.current === room) setListenSpeaking(speakers.length > 0); })
+        .on(RoomEvent.TrackUnsubscribed, (track) => { track.detach().forEach((el) => el.remove()); syncPeople(); })
+        .on(RoomEvent.ActiveSpeakersChanged, (speakers) => { if (listenRef.current === room) { setListenSpeaking(speakers.length > 0); syncPeople(); } })
+        .on(RoomEvent.ParticipantConnected, syncPeople)
+        .on(RoomEvent.ParticipantDisconnected, syncPeople)
+        .on(RoomEvent.ParticipantMetadataChanged, syncPeople)
+        .on(RoomEvent.TrackMuted, syncPeople)
+        .on(RoomEvent.TrackUnmuted, syncPeople)
         .on(RoomEvent.AudioPlaybackStatusChanged, () => { if (listenRef.current === room) setListenBlocked(!room.canPlaybackAudio); })
         .on(RoomEvent.Disconnected, () => {
           if (listenRef.current === room) { listenRef.current = null; setListening(false); setListenSpeaking(false); setListenBlocked(false); }
@@ -1098,6 +1110,7 @@ function OnlineVoiceLanding() {
       await room.startAudio().catch(() => {});
       setListenBlocked(!room.canPlaybackAudio);
       setListening(true);
+      syncPeople();
     } catch (e) {
       if (gen === listenGenRef.current) {
         const room = listenRef.current;
@@ -1151,9 +1164,11 @@ function OnlineVoiceLanding() {
     const { Room, RoomEvent, Track, DisconnectReason } = lk;
     const room = new Room({
       dynacast: true,
-      audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-      // Fully stop capture when muted so the browser's "mic in use" indicator turns off too.
-      publishDefaults: { stopMicTrackOnMute: true }
+      audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+      // Keep the mic open while muted: unmuting is instant and the first words are not lost
+      // (re-opening the mic on every unmute is slow and can fail on low-memory phones).
+      // Speech quality, DTX (no data during silence) and RED (repairs lost sound on weak networks).
+      publishDefaults: { stopMicTrackOnMute: false, audioPreset: { maxBitrate: 32000 }, dtx: true, red: true }
     });
     const sync = () => { if (roomRef.current === room) setParticipants(voiceSnapshot(room, profileRef.current)); };
     room
@@ -1424,7 +1439,7 @@ function OnlineVoiceLanding() {
   const savedFlag = voiceFlagFromIso(effIso);
   const showWelcomeBack = phase !== "live" && !editing && hasSaved;
 
-  const people = live ? participants : roomInfo.participants;
+  const people = live ? participants : (listening && listenPeople ? listenPeople : roomInfo.participants);
   const roomFromList = rooms.find((r) => r.slug === roomSlug);
   const currentRoom = roomFromList || voiceRoomLabel((joinedRoom && joinedRoom.slug === roomSlug ? joinedRoom : null) || (roomSlug === "general" ? VOICE_FALLBACK_ROOM : { ...VOICE_FALLBACK_ROOM, slug: roomSlug, name: roomSlug }), roomLang);
   const roomLabel = `${currentRoom.emoji ? `${currentRoom.emoji} ` : ""}${currentRoom.name}`;
@@ -3315,6 +3330,7 @@ function HomeStylesInner() {
       html.gw-lite *, html.gw-lite *::before, html.gw-lite *::after { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
       html.gw-lite .vr-float, html.gw-lite .vr-person.is-speaking .online-person-avatar { animation: none !important; }
       html.gw-lite .vr-person .online-person-avatar { box-shadow: none; }
+      html.gw-lite .vr-person.is-speaking .online-person-avatar { box-shadow: 0 0 0 4px #34d399 !important; }
       html.gw-lite .vr-person { transition: none; }
       .vr-novideo { font-size: 13px; }
 
