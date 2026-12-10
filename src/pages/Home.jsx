@@ -274,7 +274,7 @@ const VOICE_ROOM_NAMES_RW = {
   "success": "Intsinzi",
   "recognition": "Kumenyekana",
   "happiness": "Ibyishimo",
-  "adventure": "Ubuzima bushya",
+  "Movie": "Filimi",
   "opportunities": "Amahirwe"
 };
 function voiceRoomLabel(room, lang) {
