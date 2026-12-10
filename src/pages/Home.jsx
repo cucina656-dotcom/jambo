@@ -1580,7 +1580,7 @@ function OnlineVoiceLanding() {
       </div>
 
       <div className="vr-field">
-        <VoicePeople people={people} live={live} onZoom={setZoom} />
+        <VoicePeople people={people} live={live || (listening && Boolean(listenPeople))} onZoom={setZoom} />
       </div>
 
 
@@ -3214,6 +3214,15 @@ function HomeStylesInner() {
       .vr-badge.is-muted { background: #1b2433; }
       .vr-badge.is-live { background: #22e58b; }
       .vr-badge.is-speaking { background: #22e58b; }
+      /* Sound-wave sign on whoever is talking: big enough to see on any phone. */
+      .vr-badge.is-speaking { right: -8px; bottom: -6px; width: 34px; height: 26px; border-radius: 13px; box-shadow: 0 0 0 3px rgba(34, 229, 139, 0.35); }
+      .vr-badge.is-speaking .vr-bars { gap: 2.5px; height: 14px; }
+      .vr-badge.is-speaking .vr-bars i { width: 3.5px; height: 6px; background: #ffffff; }
+      .vr-badge.is-speaking .vr-bars i:nth-child(2) { height: 12px; }
+      .vr-badge.is-speaking .vr-bars i:nth-child(3) { height: 8px; }
+      .vr-badge.is-speaking .vr-bars i { animation-name: vr-bar-big; animation-duration: 0.7s; }
+      @keyframes vr-bar-big { 0%, 100% { height: 4px; } 50% { height: 14px; } }
+      @media (prefers-reduced-motion: reduce) { .vr-badge.is-speaking .vr-bars i { animation: none; } }
       .vr-name { display: block; max-width: 92px; padding: 2px 9px; border-radius: 999px; color: #fff; background: rgba(3, 12, 26, 0.78); font-size: 12px; line-height: 1.35; }
       .vr-people.is-still .vr-name { display: none; }
       .vr-people.is-still .vr-person.is-speaking .vr-name { display: block; }
