@@ -56,6 +56,8 @@ const GWAMO_TEXT = {
     mic_paused_msg: "An admin has paused your mic. You can still listen.",
     listen: "Listen", listening: "Listening", stop: "Stop", listen_hint: "Hear the room without joining.",
     listen_failed: "Could not start listening. Check your connection and try again.",
+    online_now: ({ n }) => `${n} ${n === 1 ? "person" : "people"} on Gwamo right now`,
+    online_rooms: "in Rooms", online_friends: "in Friends", online_you: "You are counted too.",
   },
   rw: {
     tab_online: "Ibyumba", tab_friends: "Inshuti", close: "Funga",
@@ -84,6 +86,8 @@ const GWAMO_TEXT = {
     mic_paused_msg: "Umuyobozi yahagaritse mikoro yawe. Ushobora gukomeza kumva.",
     listen: "Umva", listening: "Urimo kumva", stop: "Hagarika", listen_hint: "Umva ibiganiro utinjiye.",
     listen_failed: "Ntibishobotse gutangira kumva. Reba interineti yawe wongere ugerageze.",
+    online_now: ({ n }) => `Abantu ${n} bari kuri Gwamo ubu`,
+    online_rooms: "mu Byumba", online_friends: "mu Nshuti", online_you: "Nawe urabaruwe.",
   },
 };
 const GwamoLangContext = createContext("en");
@@ -198,8 +202,8 @@ function Home() {
   return (
     <GwamoLangContext.Provider value={lang}>
     <div className={`home-page${activeCategory === "social-life" ? " is-social-life-mode" : ""}`}>
-      <GwamoTopBar onOpenInfo={setShowInfoModal} lang={lang} onLang={chooseLang} />
-      {activeCategory === "online" ? <OnlineVoiceLanding /> : <SocialLifeLanding />}
+      <GwamoTopBar onOpenInfo={setShowInfoModal} lang={lang} onLang={chooseLang} page={activeCategory === "online" ? "rooms" : "friends"} />
+      {activeCategory === "online" ? <OnlineVoiceLanding /> : <SocialLifeLanding lang={lang} />}
       {showInfoModal && <InfoModal topic={showInfoModal} onClose={() => setShowInfoModal(null)} />}
       <nav className="bottom-nav" aria-label="Primary">
         <div className="bottom-nav-scroll">
@@ -226,7 +230,87 @@ function Home() {
   );
 }
 
-const GwamoTopBar = memo(function GwamoTopBar({ onOpenInfo, lang, onLang }) {
+// ---- Live visitors: a red dot with how many people have Gwamo open right now ----
+const GWAMO_PRESENCE_KEY = "gwamo-presence-id";
+const GWAMO_PRESENCE_EVERY_MS = 30000;
+function gwamoPresenceId() {
+  try {
+    let id = localStorage.getItem(GWAMO_PRESENCE_KEY);
+    if (!/^[A-Za-z0-9_-]{8,64}$/.test(id || "")) {
+      id = (crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`).replace(/[^A-Za-z0-9_-]/g, "");
+      localStorage.setItem(GWAMO_PRESENCE_KEY, id);
+    }
+    return id;
+  } catch (error) { return ""; }
+}
+function useGwamoPresence(page) {
+  const [counts, setCounts] = useState(null);
+  const pageRef = useRef(page);
+  pageRef.current = page;
+  const beat = useCallback(async () => {
+    if (typeof document !== "undefined" && document.hidden) return;
+    const id = gwamoPresenceId();
+    if (!id) return;
+    try {
+      const res = await fetch(`${API_URL}/api/presence`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, page: pageRef.current }) });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) setCounts({ total: Number(data.total) || 0, rooms: Number(data.rooms) || 0, friends: Number(data.friends) || 0 });
+    } catch (error) { /* offline: keep the last number */ }
+  }, []);
+  useEffect(() => {
+    beat();
+    const timer = setInterval(beat, GWAMO_PRESENCE_EVERY_MS);
+    const onShow = () => { if (!document.hidden) beat(); };
+    // Closing the page removes this visitor at once instead of waiting for the timeout.
+    const onLeave = () => {
+      const id = gwamoPresenceId();
+      try { if (id && navigator.sendBeacon) navigator.sendBeacon(`${API_URL}/api/presence`, JSON.stringify({ id, leave: true })); } catch (error) { /* ignore */ }
+    };
+    document.addEventListener("visibilitychange", onShow);
+    window.addEventListener("pagehide", onLeave);
+    return () => { clearInterval(timer); document.removeEventListener("visibilitychange", onShow); window.removeEventListener("pagehide", onLeave); };
+  }, [beat]);
+  useEffect(() => { beat(); }, [page, beat]); // switching tab updates the room/friends split right away
+  return counts;
+}
+function GwamoPresence({ page }) {
+  const t = useT();
+  const counts = useGwamoPresence(page);
+  const [open, setOpen] = useState(false);
+  const [bump, setBump] = useState(false);
+  const lastRef = useRef(null);
+  useEffect(() => {
+    if (!counts) return undefined;
+    const before = lastRef.current;
+    lastRef.current = counts.total;
+    if (before === null || counts.total <= before) return undefined;
+    setBump(true); // someone new arrived: the number pops once
+    const timer = setTimeout(() => setBump(false), 900);
+    return () => clearTimeout(timer);
+  }, [counts]);
+  if (!counts || counts.total < 1) return null;
+  return (
+    <span className="gw-presence-wrap">
+      <button type="button" className={`gw-presence${bump ? " is-new" : ""}`} onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-label={t("online_now", { n: counts.total })}>
+        <span className="gw-presence-dot" aria-hidden="true"></span>
+        <span className="gw-presence-n" aria-live="polite">{counts.total}</span>
+      </button>
+      {open && <span className="dropdown-backdrop" onClick={() => setOpen(false)} aria-hidden="true" />}
+      {open && (
+        <span className="gw-presence-pop" role="status">
+          <strong><span className="gw-presence-dot" aria-hidden="true"></span>{t("online_now", { n: counts.total })}</strong>
+          <span className="gw-presence-split">
+            <span>{"\u{1F399}\uFE0F"} {counts.rooms} {t("online_rooms")}</span>
+            <span>{"\u{1F44B}"} {counts.friends} {t("online_friends")}</span>
+          </span>
+          <small>{t("online_you")}</small>
+        </span>
+      )}
+    </span>
+  );
+}
+
+const GwamoTopBar = memo(function GwamoTopBar({ onOpenInfo, lang, onLang, page }) {
   const t = useT();
   const [showMenu, setShowMenu] = useState(false);
   const closeMenu = () => setShowMenu(false);
@@ -236,6 +320,7 @@ const GwamoTopBar = memo(function GwamoTopBar({ onOpenInfo, lang, onLang }) {
       <div className="feedx-topbar-inner">
         <div className="gwamo-brand">
           <h1 className="feedx-logo">Gwamo</h1>
+          <GwamoPresence page={page} />
           <span className="gwamo-tagline">{t("tagline")}</span>
         </div>
         <div className="topbar-actions">
@@ -274,7 +359,7 @@ const VOICE_ROOM_NAMES_RW = {
   "success": "Intsinzi",
   "recognition": "Kumenyekana",
   "happiness": "Ibyishimo",
-  "Movie": "Filimi",
+  "movie": "Filimi",
   "opportunities": "Amahirwe"
 };
 function voiceRoomLabel(room, lang) {
@@ -3342,6 +3427,23 @@ function HomeStylesInner() {
       html.gw-lite .vr-person.is-speaking .online-person-avatar { box-shadow: 0 0 0 4px #34d399 !important; }
       html.gw-lite .vr-person { transition: none; }
       .vr-novideo { font-size: 13px; }
+
+      /* Live visitors: red dot + number next to the logo (no border, no box) */
+      .gwamo-brand { align-items: center; }
+      .gw-presence-wrap { position: relative; display: inline-flex; align-items: center; }
+      .gw-presence { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 4px; border: 0; background: transparent; color: #ffd0d8; font: inherit; font-size: 14px; font-weight: 800; font-variant-numeric: tabular-nums; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+      .gw-presence-dot { position: relative; flex: 0 0 auto; width: 9px; height: 9px; border-radius: 50%; background: #ff3355; box-shadow: 0 0 8px rgba(255, 51, 85, 0.85); }
+      .gw-presence-dot::after { content: ""; position: absolute; top: 0; right: 0; bottom: 0; left: 0; border-radius: 50%; background: #ff3355; animation: gw-presence-ping 1.8s ease-out infinite; }
+      @keyframes gw-presence-ping { 0% { transform: scale(1); opacity: 0.75; } 100% { transform: scale(2.8); opacity: 0; } }
+      .gw-presence-n { display: inline-block; }
+      .gw-presence.is-new .gw-presence-n { animation: gw-presence-bump 0.9s ease-out; }
+      @keyframes gw-presence-bump { 0% { transform: scale(1); color: #ffd0d8; } 30% { transform: scale(1.45); color: #fff; } 100% { transform: scale(1); color: #ffd0d8; } }
+      .gw-presence-pop { position: absolute; top: calc(100% + 8px); left: -6px; z-index: 1001; display: flex; flex-direction: column; gap: 6px; width: max-content; max-width: 260px; padding: 12px 14px; border-radius: 14px; color: #f4f8ff; background: #0b1426; box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55); font-size: 13px; line-height: 1.35; }
+      .gw-presence-pop strong { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+      .gw-presence-split { display: flex; gap: 14px; color: #cfe0f7; font-weight: 600; }
+      .gw-presence-pop small { color: #8fa3c4; font-size: 11.5px; }
+      @media (prefers-reduced-motion: reduce) { .gw-presence-dot::after, .gw-presence.is-new .gw-presence-n { animation: none; } }
+      html.gw-lite .gw-presence-dot::after { animation: none; display: none; }
 
       /* plain-width fallbacks (same result as the min() rules above, but understood by old Chrome) */
       .voice-sheet { width: 100%; max-width: 460px; }
