@@ -313,8 +313,8 @@ function loadYouTubeApi() {
 // Own gender — still needed so "Women only" / "Men only" choices can be
 // respected. The internal key stays "woman"/"man" (what the Worker expects).
 const GENDER_CHOICES = [
-  { key: "woman", label: "Miss" },
-  { key: "man", label: "Mr" },
+  { key: "woman", label: "Female", label_rw: "Gore" },
+  { key: "man", label: "Male", label_rw: "Gabo" },
 ];
 
 // Who to meet — "anyone" is new; the Worker must accept it.
@@ -352,10 +352,9 @@ function MeetFixedBar({ onBack }) {
   );
 }
 
-function MeetSomeoneGame({ onBack, initialScreen = "play" }) {
+function MeetSomeoneGame({ onBack, initialScreen = "play", lang = "en" }) {
   const [screen, setScreen] = useState(initialScreen); // "play" | "browse"
   const [step, setStep] = useState(0);
-  const [adult, setAdult] = useState(false);
   const [location, setLocation] = useState("");
   const [ownGender, setOwnGender] = useState("");
   const [preference, setPreference] = useState("");
@@ -1172,11 +1171,7 @@ function MeetSomeoneGame({ onBack, initialScreen = "play" }) {
         <>
           <div className="meet-kicker">👋 MAKE FRIENDS</div>
           <h1>Your next friend might be nearby.</h1>
-          <label className="meet-adult-check">
-            <input type="checkbox" checked={adult} onChange={(event) => setAdult(event.target.checked)} />
-            <span>I am 18 or older.</span>
-          </label>
-          <button className="meet-primary" disabled={!adult} onClick={() => setStep(1)}>
+          <button className="meet-primary" onClick={() => setStep(1)}>
             Find a Friend
           </button>
           <p className="meet-fine">Gwamo finds you a friend match when you share a vibe color or an interest.</p>
@@ -1205,7 +1200,7 @@ function MeetSomeoneGame({ onBack, initialScreen = "play" }) {
       {step === 2 && (
         <>
           <div className="meet-step">Step 2</div>
-          <h2>About you</h2>
+          <h2>{lang === "rw" ? "Ibikwerekeyeho" : "About you"}</h2>
           <p className="meet-lead">Gwamo uses this only so everyone's "who to meet" choice is respected.</p>
           <div className="meet-option-stack">
             {GENDER_CHOICES.map((choice) => (
@@ -1215,7 +1210,7 @@ function MeetSomeoneGame({ onBack, initialScreen = "play" }) {
                 className={`meet-line-option${ownGender === choice.key ? " is-active" : ""}`}
                 onClick={() => setOwnGender(choice.key)}
               >
-                {choice.label}
+                {lang === "rw" ? choice.label_rw : choice.label}
               </button>
             ))}
           </div>
@@ -1687,7 +1682,7 @@ function MeetSomeoneStyles() {
   );
 }
 
-export default function SocialLifeLanding() {
+export default function SocialLifeLanding({ lang = "en" }) {
   const [view, setView] = useState("romantic");
   const [meetScreen, setMeetScreen] = useState("play");
 
@@ -1703,7 +1698,7 @@ export default function SocialLifeLanding() {
   }
 
   if (view === "meet") {
-    return <MeetSomeoneGame onBack={showRomanticStories} initialScreen={meetScreen} />;
+    return <MeetSomeoneGame onBack={showRomanticStories} initialScreen={meetScreen} lang={lang} />;
   }
 
   return (
