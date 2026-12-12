@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 const ROMANTIC_API_URL = "https://kitchenbrain.cucina656.workers.dev";
 
 // The Gwamo News: a newspaper page for each story (title optional, description, one photo optional).
@@ -16,6 +16,29 @@ const DEMO_NEWS = [
     createdAt: "",
   },
 ];
+
+const COUNTRY_CODES = `
+AF AL DZ AD AO AG AR AM AU AT AZ BS BH BD BB BY BE BZ BJ BT BO BA BW BR BN BG BF BI
+CV KH CM CA CF TD CL CN CO KM CG CD CR CI HR CU CY CZ DK DJ DM DO EC EG SV GQ ER EE SZ
+ET FJ FI FR GA GM GE DE GH GR GD GT GN GW GY HT HN HU IS IN ID IR IQ IE IL IT JM JP JO
+KZ KE KI KP KR KW KG LA LV LB LS LR LY LI LT LU MG MW MY MV ML MT MH MR MU MX FM MD MC
+MN ME MA MZ MM NA NR NP NL NZ NI NE NG MK NO OM PK PW PA PG PY PE PH PL PT QA RO RU RW
+KN LC VC WS SM ST SA SN RS SC SL SG SK SI SB SO ZA SS ES LK SD SR SE CH SY TW TJ TZ TH TL
+TG TO TT TN TR TM TV UG UA AE GB US UY UZ VU VA VE VN YE ZM ZW
+`.trim().split(/\s+/);
+
+function flagFromCode(code) {
+  if (!code || code.length !== 2) return "";
+  return String.fromCodePoint(...code.toUpperCase().split("").map((char) => 127397 + char.charCodeAt(0)));
+}
+
+function codeFromFlag(flag) {
+  const points = [...String(flag || "").trim()].map((ch) => ch.codePointAt(0));
+  if (points.length !== 2) return "";
+  const letters = points.map((cp) => cp - 127397);
+  if (letters.some((n) => n < 65 || n > 90)) return "";
+  return String.fromCharCode(...letters);
+}
 
 function newsFromServer(item) {
   return {
@@ -49,6 +72,7 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
   const [newsTitle, setNewsTitle] = useState("");
   const [newsDescription, setNewsDescription] = useState("");
   const [newsImageFile, setNewsImageFile] = useState(null);
+  const [newsFlagCode, setNewsFlagCode] = useState(""); // optional country flag
   const [newsFileKey, setNewsFileKey] = useState(0);
   const [publishing, setPublishing] = useState(false);
   const [coupleFormMessage, setCoupleFormMessage] = useState("");
@@ -58,6 +82,7 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
   const [editingCoupleId, setEditingCoupleId] = useState("");
   const [editTitle, setEditTitle] = useState("");
   const [editDescription, setEditDescription] = useState("");
+  const [editFlagCode, setEditFlagCode] = useState("");
 
   const [songs, setSongs] = useState([]);
   const [songIndex, setSongIndex] = useState(0);
@@ -71,6 +96,14 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
   const bookRef = useRef(null);
   const [bookNotice, setBookNotice] = useState("");
   const [serverLoaded, setServerLoaded] = useState(false);
+
+  const countryOptions = useMemo(() => {
+    let names = null;
+    try { names = new Intl.DisplayNames(["en"], { type: "region" }); } catch { names = null; }
+    return COUNTRY_CODES
+      .map((code) => ({ code, flag: flagFromCode(code), name: names?.of(code) || code }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, []);
 
   useEffect(() => {
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -212,6 +245,7 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
       const form = new FormData();
       form.append("names", title);
       form.append("description", description);
+      if (newsFlagCode) form.append("flag", flagFromCode(newsFlagCode));
       if (newsImageFile) form.append("file", newsImageFile);
 
       const response = await fetch(`${ROMANTIC_API_URL}/api/romantic/couples`, {
@@ -232,6 +266,7 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
       setNewsTitle("");
       setNewsDescription("");
       setNewsImageFile(null);
+      setNewsFlagCode("");
       setNewsFileKey((key) => key + 1);
       setCoupleFormMessage("");
       setShowAddCouple(false);
@@ -314,7 +349,7 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
           "Content-Type": "application/json",
           "X-Admin-Pin": couplePin.trim(),
         },
-        body: JSON.stringify({ id: coupleId, names: title, description }),
+        body: JSON.stringify({ id: coupleId, names: title, description, flag: editFlagCode ? flagFromCode(editFlagCode) : "none" }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || data.success === false) {
@@ -326,6 +361,7 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
       setEditingCoupleId("");
       setEditTitle("");
       setEditDescription("");
+      setEditFlagCode("");
       setCoupleFormMessage("Updated.");
     } catch (error) {
       setCoupleFormMessage(error.message || "Could not update this news.");
@@ -491,6 +527,20 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
             rows={5}
           />
 
+          <select
+            className="romantic-input romantic-select"
+            value={newsFlagCode}
+            onChange={(event) => setNewsFlagCode(event.target.value)}
+            aria-label="Flag (optional)"
+          >
+            <option value="">🏳️ Flag (optional) — none</option>
+            {countryOptions.map((country) => (
+              <option key={country.code} value={country.code}>
+                {country.flag} {country.name}
+              </option>
+            ))}
+          </select>
+
           <label className="romantic-file-field">
             <span>{newsImageFile ? `📷 ${newsImageFile.name}` : "📷 Upload one photo (optional)"}</span>
             <input
@@ -593,6 +643,21 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
                         rows={4}
                       />
 
+                      <select
+                        className="romantic-input romantic-select"
+                        style={{ marginBottom: 0 }}
+                        value={editFlagCode}
+                        onChange={(event) => setEditFlagCode(event.target.value)}
+                        aria-label="Flag (optional)"
+                      >
+                        <option value="">🏳️ No flag</option>
+                        {countryOptions.map((country) => (
+                          <option key={country.code} value={country.code}>
+                            {country.flag} {country.name}
+                          </option>
+                        ))}
+                      </select>
+
                       <button
                         type="button"
                         className="romantic-song-action"
@@ -608,6 +673,7 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
                           setEditingCoupleId("");
                           setEditTitle("");
                           setEditDescription("");
+                          setEditFlagCode("");
                         }}
                       >
                         Cancel
@@ -619,7 +685,7 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
                 return (
                   <div className="romantic-song-row" key={item.id}>
                     <div className="romantic-song-name">
-                      {index + 1}. {item.title || item.description.slice(0, 48) || "News"}
+                      {index + 1}. {item.flag ? `${item.flag} ` : ""}{item.title || item.description.slice(0, 48) || "News"}
                     </div>
 
                     <button
@@ -629,6 +695,7 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
                         setEditingCoupleId(item.id);
                         setEditTitle(item.title || "");
                         setEditDescription(item.description || "");
+                        setEditFlagCode(codeFromFlag(item.flag));
                       }}
                     >
                       Edit
@@ -765,19 +832,23 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
 
           {story ? (
             <>
-              {story.title && (
+              {story.title ? (
                 <h3 className="news-headline">
                   {story.title}
                   {story.flag ? <span className="news-flag"> {story.flag}</span> : null}
                 </h3>
-              )}
+              ) : story.flag ? (
+                <div className="news-flag-only" aria-hidden="true">{story.flag}</div>
+              ) : null}
               {story.image && (
                 <figure className="news-photo" onContextMenu={(event) => event.preventDefault()}>
                   <img src={story.image} alt={story.title || "News photo"} loading="lazy" draggable={false} />
                 </figure>
               )}
               {story.description && (
-                <p className={`news-body${story.description.length > 420 ? " is-columns" : ""}`}>{story.description}</p>
+                <div className="news-body-wrap" onScroll={() => setPaused(true)}>
+                  <p className="news-body">{story.description}</p>
+                </div>
               )}
             </>
           ) : (
@@ -825,7 +896,7 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
           width: min(100%, 560px);
           min-height: 100svh;
           margin: 0 auto;
-          padding: calc(146px + env(safe-area-inset-top)) 16px 40px;
+          padding: 12px 16px 40px;
           box-sizing: border-box;
           color: #f4f6fb;
           background:
@@ -1122,7 +1193,7 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
         }
 
         /* ===== The Gwamo News: a real printed newspaper look ===== */
-        .news-stage { position: relative; padding: 14px 4px 6px; }
+        .news-stage { position: relative; padding: 8px 4px 4px; }
         .news-paper {
           position: relative;
           display: block;
@@ -1144,25 +1215,36 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
           transform: rotate(-.6deg);
           animation: newsIn .75s cubic-bezier(.2,.8,.2,1) both;
           cursor: pointer;
+          /* Same height for every page and always fully on screen: top bar, buttons and bottom bar are left out */
+          display: flex;
+          flex-direction: column;
+          height: calc(100vh - 290px);
+          height: calc(100svh - 290px);
+          min-height: 420px;
+          max-height: 860px;
+          overflow: hidden;
           -webkit-tap-highlight-color: transparent;
         }
         .news-paper::after { content: ""; position: absolute; right: 0; bottom: 0; width: 26px; height: 26px; background: linear-gradient(135deg, transparent 50%, rgba(0,0,0,.10) 50%, #e3d8bf 60%); pointer-events: none; }
         @keyframes newsIn { from { opacity: 0; transform: rotate(-5deg) translateY(26px) scale(.96); } to { opacity: 1; transform: rotate(-.6deg); } }
         .news-ears { display: flex; justify-content: space-between; gap: 8px; color: #4a4335; font-size: 9.5px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; }
-        .news-mast { margin: 6px 0 5px; color: #14120e; font-family: "UnifrakturMaguntia", "Old English Text MT", Georgia, serif; font-size: clamp(34px, 11vw, 54px); font-weight: 400; line-height: 1; text-align: center; letter-spacing: .01em; }
+        .news-mast { margin: 6px 0 5px; color: #14120e; font-family: "UnifrakturMaguntia", "Old English Text MT", Georgia, serif; font-size: clamp(28px, 9.4vw, 50px); font-weight: 400; line-height: 1; text-align: center; letter-spacing: .01em; white-space: nowrap; }
         .news-dateline { display: flex; justify-content: space-between; gap: 8px; padding: 5px 0 4px; border-top: 3px double #1c1a16; border-bottom: 1px solid #1c1a16; color: #3b352a; font-size: 10.5px; font-style: italic; }
         .news-motto { text-align: right; }
-        .news-headline { margin: 12px 0 9px; color: #111; font-family: "Playfair Display", Georgia, serif; font-size: clamp(24px, 7.4vw, 36px); font-weight: 900; line-height: 1.07; letter-spacing: -.01em; text-align: center; overflow-wrap: anywhere; }
+        .news-headline { margin: 12px 0 9px; color: #111; font-family: "Playfair Display", Georgia, serif; font-size: clamp(20px, 6.2vw, 32px); font-weight: 900; line-height: 1.08; letter-spacing: -.01em; text-align: center; overflow-wrap: anywhere; }
         .news-flag { font-size: .7em; }
+        .news-ears, .news-mast, .news-dateline, .news-headline, .news-flag-only, .news-foot { flex: 0 0 auto; }
+        .news-photo { flex: 0 1 auto; min-height: 90px; overflow: hidden; }
+        .news-flag-only { margin: 10px 0 4px; font-size: 30px; line-height: 1; text-align: center; }
+        .news-body-wrap { flex: 1 1 0; min-height: 96px; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; scrollbar-width: thin; scrollbar-color: rgba(28,26,22,.35) transparent; }
+        .news-headline { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin-top: 10px !important; margin-bottom: 8px !important; }
         .news-photo { margin: 2px 0 10px; }
-        .news-photo img { display: block; width: 100%; max-height: 320px; object-fit: cover; border: 1px solid #2a261e; filter: grayscale(.8) sepia(.28) contrast(1.08); -webkit-user-drag: none; -webkit-touch-callout: none; user-select: none; }
+        .news-photo img { display: block; width: 100%; height: 100%; max-height: 26vh; max-height: 26svh; object-fit: cover; border: 1px solid #2a261e; filter: grayscale(.8) sepia(.28) contrast(1.08); -webkit-user-drag: none; -webkit-touch-callout: none; user-select: none; }
         .news-body { margin: 0; color: #211e18; font-size: 14.5px; line-height: 1.55; text-align: justify; -webkit-hyphens: auto; hyphens: auto; white-space: pre-line; overflow-wrap: anywhere; }
         .news-body::first-letter { float: left; padding: 3px 6px 0 0; color: #111; font-family: "Playfair Display", Georgia, serif; font-size: 3.2em; font-weight: 900; line-height: .82; }
-        .news-body.is-columns { font-size: 13.5px; column-count: 2; column-gap: 16px; column-rule: 1px solid rgba(28,26,22,.35); }
-        @media (max-width: 350px) { .news-body.is-columns { column-count: 1; } }
         .news-empty { margin: 18px 0; color: #4a4335; font-style: italic; text-align: center; }
         .news-foot { display: flex; justify-content: space-between; gap: 8px; margin-top: 12px; padding-top: 5px; border-top: 1px solid #1c1a16; color: #4a4335; font-size: 9.5px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
-        .news-nav { display: flex; align-items: center; justify-content: center; gap: 16px; margin-top: 14px; color: rgba(255,255,255,.75); font-size: 12px; font-weight: 800; font-variant-numeric: tabular-nums; }
+        .news-nav { display: flex; align-items: center; justify-content: center; gap: 16px; margin-top: 10px; color: rgba(255,255,255,.75); font-size: 12px; font-weight: 800; font-variant-numeric: tabular-nums; }
         .news-nav button { width: 38px; height: 38px; border: 0; border-radius: 50%; color: #fff; background: #131a2b; font-size: 22px; line-height: 1; cursor: pointer; }
         .news-textarea { min-height: 120px; padding-top: 11px; padding-bottom: 11px; line-height: 1.45; resize: vertical; font-family: inherit; }
         .news-remove-photo { margin: -3px 0 9px; }
