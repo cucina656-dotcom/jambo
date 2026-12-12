@@ -83,6 +83,8 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
   const [editTitle, setEditTitle] = useState("");
   const [editDescription, setEditDescription] = useState("");
   const [editFlagCode, setEditFlagCode] = useState("");
+  const [unlocking, setUnlocking] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState(""); // first tap on Delete asks, second tap deletes
 
   const [songs, setSongs] = useState([]);
   const [songIndex, setSongIndex] = useState(0);
@@ -227,8 +229,8 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
 
     const title = newsTitle.trim().slice(0, NEWS_MAX_TITLE);
     const description = newsDescription.trim().slice(0, NEWS_MAX_DESCRIPTION);
-    if (!description) {
-      setCoupleFormMessage("Write the description.");
+    if (!title && !description && !newsImageFile) {
+      setCoupleFormMessage("Add a title, a description or a photo.");
       return;
     }
     if (newsImageFile && !String(newsImageFile.type || "").startsWith("image/")) {
@@ -288,18 +290,29 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
       setPublishing(false);
     }
   }
-  function unlockCoupleManager() {
+  // Opens the list of published news once the server accepts the PIN.
+  async function unlockCoupleManager() {
     if (!couplePin.trim()) {
-      setCoupleFormMessage("Enter the Friendship Stories PIN.");
+      setCoupleFormMessage("Enter the News PIN.");
       return;
     }
-
- setCoupleFormMessage(
-  "💡 Une opportunité à ses débuts. Un potentiel de rendement important.\n\n" +
-  "📈 Investisseurs sérieux : contactez-nous uniquement pour discuter des rendements potentiels et des conditions d'investissement.\n\n" +
-  "📧 intarepride@gmail.com\n\n" +
-  "Parlons des rendements."
-);
+    setUnlocking(true);
+    setCoupleFormMessage("");
+    try {
+      const response = await fetch(`${ROMANTIC_API_URL}/api/voice/media/verify`, {
+        method: "POST",
+        headers: { "X-Admin-Pin": couplePin.trim() },
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || data.success === false) {
+        throw new Error(data.error || data.message || "That PIN was not accepted.");
+      }
+      setCoupleManagerUnlocked(true);
+    } catch (error) {
+      setCoupleFormMessage(error.message || "That PIN was not accepted.");
+    } finally {
+      setUnlocking(false);
+    }
   }
   async function deleteCouple(coupleId) {
     if (!couplePin.trim()) {
@@ -324,6 +337,7 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
         return left.length ? left : DEMO_NEWS;
       });
       setPageIndex(0);
+      setConfirmDeleteId("");
       setCoupleFormMessage("Removed.");
     } catch (error) {
       setCoupleFormMessage(error.message || "Could not remove this news.");
@@ -337,7 +351,8 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
     }
     const title = editTitle.trim().slice(0, NEWS_MAX_TITLE);
     const description = editDescription.trim().slice(0, NEWS_MAX_DESCRIPTION);
-    if (!title && !description) {
+    const editing = stories.find((item) => item.id === coupleId);
+    if (!title && !description && !editing?.image) {
       setCoupleFormMessage("Write a title or a description.");
       return;
     }
@@ -523,7 +538,7 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
             value={newsDescription}
             maxLength={NEWS_MAX_DESCRIPTION}
             onChange={(event) => setNewsDescription(event.target.value)}
-            placeholder="Description"
+            placeholder="Description (optional)"
             rows={5}
           />
 
@@ -599,8 +614,8 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
                 inputMode="numeric"
               />
 
-              <button type="button" className="romantic-panel-primary" onClick={unlockCoupleManager}>
-                Continue
+              <button type="button" className="romantic-panel-primary" onClick={unlockCoupleManager} disabled={unlocking}>
+                {unlocking ? "Checking…" : "Continue"}
               </button>
 
               <a
@@ -623,7 +638,7 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
 
                 if (isEditing) {
                   return (
-                    <div className="romantic-song-row" key={item.id}>
+                    <div className="romantic-song-row news-edit-row" key={item.id}>
                       <input
                         className="romantic-input"
                         style={{ marginBottom: 0 }}
@@ -639,7 +654,7 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
                         value={editDescription}
                         maxLength={NEWS_MAX_DESCRIPTION}
                         onChange={(event) => setEditDescription(event.target.value)}
-                        placeholder="Description"
+                        placeholder="Description (optional)"
                         rows={4}
                       />
 
@@ -658,6 +673,7 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
                         ))}
                       </select>
 
+                      <div className="news-edit-actions">
                       <button
                         type="button"
                         className="romantic-song-action"
@@ -678,20 +694,23 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
                       >
                         Cancel
                       </button>
+                      </div>
                     </div>
                   );
                 }
 
                 return (
                   <div className="romantic-song-row" key={item.id}>
-                    <div className="romantic-song-name">
-                      {index + 1}. {item.flag ? `${item.flag} ` : ""}{item.title || item.description.slice(0, 48) || "News"}
+                    <div className="romantic-song-name news-manage-name">
+                      {item.image ? <img className="news-manage-thumb" src={item.image} alt="" loading="lazy" /> : <span className="news-manage-thumb is-empty" aria-hidden="true">📰</span>}
+                      <span>{index + 1}. {item.flag ? `${item.flag} ` : ""}{item.title || item.description.slice(0, 48) || "News"}</span>
                     </div>
 
                     <button
                       type="button"
                       className="romantic-song-action"
                       onClick={() => {
+                        setConfirmDeleteId("");
                         setEditingCoupleId(item.id);
                         setEditTitle(item.title || "");
                         setEditDescription(item.description || "");
@@ -704,9 +723,9 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
                     <button
                       type="button"
                       className="romantic-song-action danger"
-                      onClick={() => deleteCouple(item.id)}
+                      onClick={() => (confirmDeleteId === item.id ? deleteCouple(item.id) : setConfirmDeleteId(item.id))}
                     >
-                      Delete
+                      {confirmDeleteId === item.id ? "Tap again to delete" : "Delete"}
                     </button>
                   </div>
                 );
@@ -1250,6 +1269,12 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
         .news-nav button { width: 38px; height: 38px; border: 0; border-radius: 50%; color: #fff; background: #131a2b; font-size: 22px; line-height: 1; cursor: pointer; }
         .news-textarea { min-height: 120px; padding-top: 11px; padding-bottom: 11px; line-height: 1.45; resize: vertical; font-family: inherit; }
         .news-remove-photo { margin: -3px 0 9px; }
+        .news-manage-name { display: flex; align-items: center; gap: 8px; }
+        .news-manage-name > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .news-manage-thumb { flex: 0 0 auto; width: 38px; height: 38px; border-radius: 8px; object-fit: cover; background: rgba(255,255,255,.06); }
+        .news-manage-thumb.is-empty { display: grid; place-items: center; font-size: 18px; }
+        .romantic-song-row.news-edit-row { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
+        .news-edit-actions { display: flex; gap: 8px; justify-content: flex-end; }
 `}</style>
     </section>
   );
