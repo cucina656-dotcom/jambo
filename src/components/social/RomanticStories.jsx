@@ -1,94 +1,63 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 const ROMANTIC_API_URL = "https://kitchenbrain.cucina656.workers.dev";
 
-const DEMO_COUPLES = [
+// The Gwamo News: a newspaper page for each story (title optional, description, one photo optional).
+// Stories are kept on the server in the same place the old storybook used.
+const NEWS_HOLD_MS = 9000;
+const NEWS_MAX_TITLE = 120;
+const NEWS_MAX_DESCRIPTION = 3000;
+const DEMO_NEWS = [
   {
     id: "demo-1",
-    names: "John & Chantal",
-    whatsapp: "",
-    flag: "🇷🇼",
-    image: "https://images.unsplash.com/photo-1516589178581-6cd7833ae3b2?auto=format&fit=crop&w=900&q=85",
-    localImage: false,
-  },
-  {
-    id: "demo-2",
-    names: "Eric & Aline",
-    whatsapp: "",
-    flag: "🇧🇮",
-    image: "https://images.unsplash.com/photo-1522673607200-164d1b6ce486?auto=format&fit=crop&w=900&q=85",
-    localImage: false,
-  },
-  {
-    id: "demo-3",
-    names: "David & Grace",
-    whatsapp: "",
-    flag: "🇺🇬",
-    image: "https://images.unsplash.com/photo-1511285560929-80b456fea0bc?auto=format&fit=crop&w=900&q=85",
-    localImage: false,
+    title: "Welcome to The Gwamo News",
+    description: "News, notices and stories from the Gwamo community appear here. Tap \uFF0B News to publish the first one.",
+    flag: "",
+    image: "",
+    createdAt: "",
   },
 ];
 
-const COUNTRY_CODES = `
-AF AL DZ AD AO AG AR AM AU AT AZ BS BH BD BB BY BE BZ BJ BT BO BA BW BR BN BG BF BI
-CV KH CM CA CF TD CL CN CO KM CG CD CR CI HR CU CY CZ DK DJ DM DO EC EG SV GQ ER EE SZ
-ET FJ FI FR GA GM GE DE GH GR GD GT GN GW GY HT HN HU IS IN ID IR IQ IE IL IT JM JP JO
-KZ KE KI KP KR KW KG LA LV LB LS LR LY LI LT LU MG MW MY MV ML MT MH MR MU MX FM MD MC
-MN ME MA MZ MM NA NR NP NL NZ NI NE NG MK NO OM PK PW PA PG PY PE PH PL PT QA RO RU RW
-KN LC VC WS SM ST SA SN RS SC SL SG SK SI SB SO ZA SS ES LK SD SR SE CH SY TW TJ TZ TH TL
-TG TO TT TN TR TM TV UG UA AE GB US UY UZ VU VA VE VN YE ZM ZW
-`.trim().split(/\s+/);
-
-const OPEN_MS = 760;
-const PAGE_HOLD_MS = 5000;
-const PAGE_TURN_MS = 3000;
-const PAGE_SETTLE_MS = 380;
-const CLOSED_HOLD_MS = 900;
-
-function flagFromCode(code) {
-  if (!code || code.length !== 2) return "🏳️";
-  return String.fromCodePoint(...code.toUpperCase().split("").map((char) => 127397 + char.charCodeAt(0)));
+function newsFromServer(item) {
+  return {
+    id: item.id,
+    title: item.names || "",
+    description: item.description || "",
+    flag: item.flag || "",
+    image: item.image_url || "",
+    createdAt: item.created_at || "",
+  };
 }
 
-function countryCodeFromFlag(flag) {
-  const raw = String(flag || "").trim();
-  if (!raw) return "";
-  const codePoints = [...raw].map((ch) => ch.codePointAt(0));
-  if (codePoints.length !== 2) return "";
-  const code = codePoints
-    .map((cp) => {
-      const letter = cp - 127397;
-      if (letter < 65 || letter > 90) return "";
-      return String.fromCharCode(letter);
-    })
-    .join("");
-  return code.length === 2 ? code : "";
-}
-
-function makeId(prefix) {
-  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+function newsDate(iso) {
+  const date = iso ? new Date(iso) : new Date();
+  if (Number.isNaN(date.getTime())) return "";
+  try {
+    return date.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  } catch {
+    return date.toDateString();
+  }
 }
 
 export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }) {
-  const [couples, setCouples] = useState(DEMO_COUPLES);
+  const [stories, setStories] = useState(DEMO_NEWS);
   const [pageIndex, setPageIndex] = useState(0);
-  const [nextPageIndex, setNextPageIndex] = useState(0);
-  const [coverOpen, setCoverOpen] = useState(false);
-  const [pageTurning, setPageTurning] = useState(false);
+  const [paused, setPaused] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
 
   const [showAddCouple, setShowAddCouple] = useState(false);
   const [showSongManager, setShowSongManager] = useState(false);
-  const [coupleNames, setCoupleNames] = useState("");
-  const [coupleWhatsapp, setCoupleWhatsapp] = useState("");
-  const [countryCode, setCountryCode] = useState("RW");
-  const [coupleImageFile, setCoupleImageFile] = useState(null);
+  const [newsTitle, setNewsTitle] = useState("");
+  const [newsDescription, setNewsDescription] = useState("");
+  const [newsImageFile, setNewsImageFile] = useState(null);
+  const [newsFileKey, setNewsFileKey] = useState(0);
+  const [publishing, setPublishing] = useState(false);
   const [coupleFormMessage, setCoupleFormMessage] = useState("");
   const [couplePin, setCouplePin] = useState("");
   const [coupleManagerUnlocked, setCoupleManagerUnlocked] = useState(false);
 
-    const [editingCoupleId, setEditingCoupleId] = useState("");
-  const [editCoupleNames, setEditCoupleNames] = useState("");
-  const [editCoupleFlag, setEditCoupleFlag] = useState("");
+  const [editingCoupleId, setEditingCoupleId] = useState("");
+  const [editTitle, setEditTitle] = useState("");
+  const [editDescription, setEditDescription] = useState("");
 
   const [songs, setSongs] = useState([]);
   const [songIndex, setSongIndex] = useState(0);
@@ -103,24 +72,6 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
   const [bookNotice, setBookNotice] = useState("");
   const [serverLoaded, setServerLoaded] = useState(false);
 
-  const regionNames = useMemo(() => {
-    try {
-      return new Intl.DisplayNames(["en"], { type: "region" });
-    } catch {
-      return null;
-    }
-  }, []);
-
-  const countryOptions = useMemo(
-    () =>
-      COUNTRY_CODES.map((code) => ({
-        code,
-        flag: flagFromCode(code),
-        name: regionNames?.of(code) || code,
-      })),
-    [regionNames]
-  );
-
   useEffect(() => {
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
     const sync = () => setReducedMotion(media.matches);
@@ -129,68 +80,12 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
     return () => media.removeEventListener?.("change", sync);
   }, []);
 
+  // Turn to the next newspaper page every few seconds (tap the paper to pause).
   useEffect(() => {
-    if (!couples.length) return undefined;
-
-    let cancelled = false;
-    let timer = null;
-
-    const wait = (ms) =>
-      new Promise((resolve) => {
-        timer = window.setTimeout(resolve, ms);
-      });
-
-    async function runBook() {
-      while (!cancelled) {
-        setPageTurning(false);
-        setPageIndex(0);
-        setNextPageIndex(couples.length > 1 ? 1 : 0);
-        setCoverOpen(false);
-
-        await wait(CLOSED_HOLD_MS);
-        if (cancelled) return;
-
-        setCoverOpen(true);
-        await wait(reducedMotion ? 50 : OPEN_MS + 120);
-        if (cancelled) return;
-
-        for (let i = 0; i < couples.length; i += 1) {
-          setPageIndex(i);
-          setPageTurning(false);
-
-          await wait(PAGE_HOLD_MS);
-          if (cancelled) return;
-
-          if (i < couples.length - 1) {
-            setNextPageIndex(i + 1);
-
-            if (!reducedMotion) {
-              setPageTurning(true);
-              await wait(PAGE_TURN_MS);
-              if (cancelled) return;
-            }
-
-            setPageIndex(i + 1);
-            setPageTurning(false);
-
-            await wait(PAGE_SETTLE_MS);
-            if (cancelled) return;
-          }
-        }
-
-        setCoverOpen(false);
-        await wait(reducedMotion ? 80 : OPEN_MS + 160);
-        if (cancelled) return;
-      }
-    }
-
-    runBook();
-
-    return () => {
-      cancelled = true;
-      if (timer) window.clearTimeout(timer);
-    };
-  }, [couples.length, reducedMotion]);
+    if (paused || stories.length < 2) return undefined;
+    const timer = window.setTimeout(() => setPageIndex((index) => (index + 1) % stories.length), NEWS_HOLD_MS);
+    return () => window.clearTimeout(timer);
+  }, [pageIndex, paused, stories.length]);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -224,24 +119,19 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
 
   useEffect(() => {
     return () => {
-      couples.forEach((couple) => {
-        if (couple.localImage && couple.image) URL.revokeObjectURL(couple.image);
-      });
       songs.forEach((song) => {
         if (song.localUrl && song.url) URL.revokeObjectURL(song.url);
       });
     };
-  }, [couples, songs]);
+  }, [songs]);
 
-    // Load couples, songs, and playback state from the worker on mount.
-  // This is what makes the storybook and the background playlist survive a
-  // page refresh. Runs once.
+  // Load the news, songs and playback state from the worker once.
   useEffect(() => {
     let cancelled = false;
 
     async function loadAll() {
       try {
-        const [couplesRes, songsRes, playbackRes] = await Promise.all([
+        const [newsRes, songsRes, playbackRes] = await Promise.all([
           fetch(`${ROMANTIC_API_URL}/api/romantic/couples`).then((r) => r.json()),
           fetch(`${ROMANTIC_API_URL}/api/romantic/songs`).then((r) => r.json()),
           fetch(`${ROMANTIC_API_URL}/api/romantic/playback`).then((r) => r.json()),
@@ -249,21 +139,13 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
 
         if (cancelled) return;
 
-        const serverCouples = Array.isArray(couplesRes?.couples) ? couplesRes.couples : [];
+        const serverNews = Array.isArray(newsRes?.couples) ? newsRes.couples : [];
         const serverSongs = Array.isArray(songsRes?.songs) ? songsRes.songs : [];
         const playback = playbackRes?.playback || {};
 
-        if (serverCouples.length > 0) {
-          setCouples(
-            serverCouples.map((c) => ({
-              id: c.id,
-              names: c.names,
-              whatsapp: c.whatsapp,
-              flag: c.flag || "🏳️",
-              image: c.image_url,
-              localImage: false,
-            }))
-          );
+        if (serverNews.length > 0) {
+          setStories(serverNews.map(newsFromServer));
+          setPageIndex(0);
         }
 
         if (serverSongs.length > 0) {
@@ -285,7 +167,7 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
           setSoundOn(true);
         }
       } catch (err) {
-        console.warn("Romantic Stories load failed:", err);
+        console.warn("The Gwamo News load failed:", err);
       } finally {
         if (!cancelled) setServerLoaded(true);
       }
@@ -297,38 +179,40 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
     };
   }, []);
 
-  const safePageIndex = Math.min(pageIndex, Math.max(0, couples.length - 1));
-  const safeNextPageIndex = Math.min(nextPageIndex, Math.max(0, couples.length - 1));
-  const visibleCouple = pageTurning ? couples[safeNextPageIndex] : couples[safePageIndex];
-  const turningCouple = couples[safePageIndex];
+  const realStories = stories.filter((story) => !String(story.id).startsWith("demo-"));
+  const safeIndex = Math.min(pageIndex, Math.max(0, stories.length - 1));
+  const story = stories[safeIndex];
 
-   async function handleAddCouple(event) {
+  function goTo(step) {
+    if (stories.length < 2) return;
+    setPageIndex((index) => (index + step + stories.length) % stories.length);
+  }
+
+  async function handleAddNews(event) {
     event.preventDefault();
     setCoupleFormMessage("");
 
-    if (!coupleNames.trim()) {
-      setCoupleFormMessage("Add the friends' names.");
+    const title = newsTitle.trim().slice(0, NEWS_MAX_TITLE);
+    const description = newsDescription.trim().slice(0, NEWS_MAX_DESCRIPTION);
+    if (!description) {
+      setCoupleFormMessage("Write the description.");
       return;
     }
-    if (!coupleWhatsapp.trim()) {
-      setCoupleFormMessage("Add the WhatsApp number.");
-      return;
-    }
-    if (!coupleImageFile) {
-      setCoupleFormMessage("Upload one photo of the friends.");
+    if (newsImageFile && !String(newsImageFile.type || "").startsWith("image/")) {
+      setCoupleFormMessage("The photo must be an image.");
       return;
     }
     if (!couplePin.trim()) {
-      setCoupleFormMessage("Enter the Friendship Stories PIN.");
+      setCoupleFormMessage("Enter the News PIN.");
       return;
     }
 
+    setPublishing(true);
     try {
       const form = new FormData();
-      form.append("names", coupleNames.trim());
-      form.append("whatsapp", coupleWhatsapp.trim());
-      form.append("flag", flagFromCode(countryCode));
-      form.append("file", coupleImageFile);
+      form.append("names", title);
+      form.append("description", description);
+      if (newsImageFile) form.append("file", newsImageFile);
 
       const response = await fetch(`${ROMANTIC_API_URL}/api/romantic/couples`, {
         method: "POST",
@@ -337,27 +221,21 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || data.success === false) {
-        throw new Error(data.error || data.message || "Could not add these friends.");
+        throw new Error(data.error || data.message || "Could not publish this news.");
       }
 
-      const saved = data.couple;
-      const newCouple = {
-        id: saved.id,
-        names: saved.names,
-        whatsapp: saved.whatsapp,
-        flag: saved.flag || "🏳️",
-        image: saved.image_url,
-        localImage: false,
-      };
-
-      setCouples((current) => [...current, newCouple]);
-      setCoupleNames("");
-      setCoupleWhatsapp("");
-      setCountryCode("RW");
-      setCoupleImageFile(null);
+      const saved = newsFromServer(data.couple || {});
+      const nextList = [...realStories, saved];
+      setStories(nextList);
+      setPageIndex(nextList.length - 1);
+      setPaused(false);
+      setNewsTitle("");
+      setNewsDescription("");
+      setNewsImageFile(null);
+      setNewsFileKey((key) => key + 1);
       setCoupleFormMessage("");
       setShowAddCouple(false);
-      setBookNotice(`${newCouple.names} added to Friendship Stories.`);
+      setBookNotice("Published in The Gwamo News.");
 
       window.setTimeout(() => {
         bookRef.current?.scrollIntoView({
@@ -370,7 +248,9 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
         setBookNotice("");
       }, 2800);
     } catch (error) {
-      setCoupleFormMessage(error.message || "Could not add these friends.");
+      setCoupleFormMessage(error.message || "Could not publish this news.");
+    } finally {
+      setPublishing(false);
     }
   }
   function unlockCoupleManager() {
@@ -388,7 +268,7 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
   }
   async function deleteCouple(coupleId) {
     if (!couplePin.trim()) {
-      setCoupleFormMessage("Enter the Friendship Stories PIN.");
+      setCoupleFormMessage("Enter the News PIN.");
       return;
     }
     try {
@@ -402,29 +282,28 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || data.success === false) {
-        throw new Error(data.error || data.message || "Could not remove these friends.");
+        throw new Error(data.error || data.message || "Could not remove this news.");
       }
-      setCouples((current) => current.filter((couple) => couple.id !== coupleId));
+      setStories((current) => {
+        const left = current.filter((item) => item.id !== coupleId);
+        return left.length ? left : DEMO_NEWS;
+      });
+      setPageIndex(0);
       setCoupleFormMessage("Removed.");
     } catch (error) {
-      setCoupleFormMessage(error.message || "Could not remove these friends.");
+      setCoupleFormMessage(error.message || "Could not remove this news.");
     }
   }
 
   async function saveCoupleEdit(coupleId) {
     if (!couplePin.trim()) {
-      setCoupleFormMessage("Enter the Friendship Stories PIN.");
+      setCoupleFormMessage("Enter the News PIN.");
       return;
     }
-    const names = editCoupleNames.trim();
-    const flag = flagFromCode(editCoupleFlag);
-
-    if (!names) {
-      setCoupleFormMessage("Names are required.");
-      return;
-    }
-    if (!flag) {
-      setCoupleFormMessage("Choose a valid country.");
+    const title = editTitle.trim().slice(0, NEWS_MAX_TITLE);
+    const description = editDescription.trim().slice(0, NEWS_MAX_DESCRIPTION);
+    if (!title && !description) {
+      setCoupleFormMessage("Write a title or a description.");
       return;
     }
 
@@ -435,36 +314,21 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
           "Content-Type": "application/json",
           "X-Admin-Pin": couplePin.trim(),
         },
-        body: JSON.stringify({
-          id: coupleId,
-          names,
-          flag,
-        }),
+        body: JSON.stringify({ id: coupleId, names: title, description }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || data.success === false) {
-        throw new Error(data.error || data.message || "Could not update these friends.");
+        throw new Error(data.error || data.message || "Could not update this news.");
       }
 
-      const saved = data.couple;
-      setCouples((current) =>
-        current.map((couple) =>
-          couple.id === coupleId
-            ? {
-                ...couple,
-                names: saved.names,
-                flag: saved.flag,
-              }
-            : couple
-        )
-      );
-
+      const saved = newsFromServer(data.couple || {});
+      setStories((current) => current.map((item) => (item.id === coupleId ? { ...item, ...saved } : item)));
       setEditingCoupleId("");
-      setEditCoupleNames("");
-      setEditCoupleFlag("");
+      setEditTitle("");
+      setEditDescription("");
       setCoupleFormMessage("Updated.");
     } catch (error) {
-      setCoupleFormMessage(error.message || "Could not update these friends.");
+      setCoupleFormMessage(error.message || "Could not update this news.");
     }
   }
 
@@ -577,7 +441,7 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
   return (
     <section className="romantic-stories-root">
       <div className="romantic-vibe-dots" aria-hidden="true"><span /><span /><span /><span /><span /></div>
-       <div className="romantic-top-bar">
+      <div className="romantic-top-bar">
         <button type="button" className="romantic-match-button" onClick={onPlayMatchGame}>
           👋 Find Friends
         </button>
@@ -590,7 +454,7 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
             setShowSongManager(false);
           }}
         >
-          ＋ Friends
+          ＋ News
         </button>
 
         <button
@@ -607,48 +471,60 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
 
       {showAddCouple && (
         <>
-        <form className="romantic-control-panel" onSubmit={handleAddCouple}>
-          <div className="romantic-panel-title">Add friends to Friendship Stories</div>
+        <form className="romantic-control-panel" onSubmit={handleAddNews}>
+          <div className="romantic-panel-title">Publish in The Gwamo News</div>
 
           <input
             className="romantic-input"
-            value={coupleNames}
-            onChange={(event) => setCoupleNames(event.target.value)}
-            placeholder="Friend names, e.g. John & Chantal"
+            value={newsTitle}
+            maxLength={NEWS_MAX_TITLE}
+            onChange={(event) => setNewsTitle(event.target.value)}
+            placeholder="Title (optional)"
           />
 
-          <input
-            className="romantic-input"
-            value={coupleWhatsapp}
-            onChange={(event) => setCoupleWhatsapp(event.target.value)}
-            placeholder="WhatsApp number — private"
-            inputMode="tel"
-            autoComplete="tel"
+          <textarea
+            className="romantic-input news-textarea"
+            value={newsDescription}
+            maxLength={NEWS_MAX_DESCRIPTION}
+            onChange={(event) => setNewsDescription(event.target.value)}
+            placeholder="Description"
+            rows={5}
           />
-
-          <select
-            className="romantic-input romantic-select"
-            value={countryCode}
-            onChange={(event) => setCountryCode(event.target.value)}
-          >
-            {countryOptions.map((country) => (
-              <option key={country.code} value={country.code}>
-                {country.flag} {country.name}
-              </option>
-            ))}
-          </select>
 
           <label className="romantic-file-field">
-            <span>{coupleImageFile ? `📷 ${coupleImageFile.name}` : "📷 Upload one photo of the friends"}</span>
+            <span>{newsImageFile ? `📷 ${newsImageFile.name}` : "📷 Upload one photo (optional)"}</span>
             <input
+              key={newsFileKey}
               type="file"
               accept="image/*"
-              onChange={(event) => setCoupleImageFile(event.target.files?.[0] || null)}
+              onChange={(event) => setNewsImageFile(event.target.files?.[0] || null)}
             />
           </label>
+          {newsImageFile && (
+            <button
+              type="button"
+              className="romantic-song-action news-remove-photo"
+              onClick={() => {
+                setNewsImageFile(null);
+                setNewsFileKey((key) => key + 1);
+              }}
+            >
+              Remove photo
+            </button>
+          )}
 
-          <button type="submit" className="romantic-panel-primary">
-            Add friends
+          <input
+            className="romantic-input"
+            type="password"
+            value={couplePin}
+            onChange={(event) => setCouplePin(event.target.value)}
+            placeholder="News PIN"
+            inputMode="numeric"
+            autoComplete="off"
+          />
+
+          <button type="submit" className="romantic-panel-primary" disabled={publishing}>
+            {publishing ? "Publishing…" : "Publish"}
           </button>
 
           {coupleFormMessage && !coupleManagerUnlocked && (
@@ -657,7 +533,7 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
         </form>
 
         <div className="romantic-control-panel">
-          <div className="romantic-panel-title">Manage friends</div>
+          <div className="romantic-panel-title">Manage news</div>
 
           {!coupleManagerUnlocked ? (
             <>
@@ -669,7 +545,7 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
                   setCouplePin(event.target.value);
                   setCoupleFormMessage("");
                 }}
-                placeholder="Friendship Stories PIN"
+                placeholder="News PIN"
                 inputMode="numeric"
               />
 
@@ -680,49 +556,47 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
               <a
                 className="romantic-ask-pin"
                 href={`https://wa.me/250788484446?text=${encodeURIComponent(
-                  "Hello Gwamo Agent, I need the Friendship Stories PIN to manage friends."
+                  "Hello Gwamo Admin, I need the News PIN to manage The Gwamo News."
                 )}`}
                 target="_blank"
                 rel="noreferrer"
               >
-                Ask Agent for PIN
+                Ask admin for PIN
               </a>
             </>
           ) : (
             <div className="romantic-song-list">
-              {!couples.length && <div className="romantic-song-empty">No friends added yet.</div>}
+              {!realStories.length && <div className="romantic-song-empty">No news published yet.</div>}
 
-              {couples.map((couple, index) => {
-                const isEditing = editingCoupleId === couple.id;
+              {realStories.map((item, index) => {
+                const isEditing = editingCoupleId === item.id;
 
                 if (isEditing) {
                   return (
-                    <div className="romantic-song-row" key={couple.id}>
+                    <div className="romantic-song-row" key={item.id}>
                       <input
                         className="romantic-input"
                         style={{ marginBottom: 0 }}
-                        value={editCoupleNames}
-                        onChange={(event) => setEditCoupleNames(event.target.value)}
-                        placeholder="Friend names"
+                        value={editTitle}
+                        maxLength={NEWS_MAX_TITLE}
+                        onChange={(event) => setEditTitle(event.target.value)}
+                        placeholder="Title (optional)"
                       />
 
-                      <select
-                        className="romantic-input romantic-select"
+                      <textarea
+                        className="romantic-input news-textarea"
                         style={{ marginBottom: 0 }}
-                        value={editCoupleFlag}
-                        onChange={(event) => setEditCoupleFlag(event.target.value)}
-                      >
-                        {countryOptions.map((country) => (
-                          <option key={country.code} value={country.code}>
-                            {country.flag} {country.name}
-                          </option>
-                        ))}
-                      </select>
+                        value={editDescription}
+                        maxLength={NEWS_MAX_DESCRIPTION}
+                        onChange={(event) => setEditDescription(event.target.value)}
+                        placeholder="Description"
+                        rows={4}
+                      />
 
                       <button
                         type="button"
                         className="romantic-song-action"
-                        onClick={() => saveCoupleEdit(couple.id)}
+                        onClick={() => saveCoupleEdit(item.id)}
                       >
                         Save
                       </button>
@@ -732,8 +606,8 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
                         className="romantic-song-action"
                         onClick={() => {
                           setEditingCoupleId("");
-                          setEditCoupleNames("");
-                          setEditCoupleFlag("");
+                          setEditTitle("");
+                          setEditDescription("");
                         }}
                       >
                         Cancel
@@ -743,19 +617,18 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
                 }
 
                 return (
-                  <div className="romantic-song-row" key={couple.id}>
+                  <div className="romantic-song-row" key={item.id}>
                     <div className="romantic-song-name">
-                      {index + 1}. {couple.names} {couple.flag}
+                      {index + 1}. {item.title || item.description.slice(0, 48) || "News"}
                     </div>
 
                     <button
                       type="button"
                       className="romantic-song-action"
                       onClick={() => {
-                        setEditingCoupleId(couple.id);
-                        setEditCoupleNames(couple.names || "");
-                        const code = countryCodeFromFlag(couple.flag) || "RW";
-                        setEditCoupleFlag(code);
+                        setEditingCoupleId(item.id);
+                        setEditTitle(item.title || "");
+                        setEditDescription(item.description || "");
                       }}
                     >
                       Edit
@@ -764,7 +637,7 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
                     <button
                       type="button"
                       className="romantic-song-action danger"
-                      onClick={() => deleteCouple(couple.id)}
+                      onClick={() => deleteCouple(item.id)}
                     >
                       Delete
                     </button>
@@ -870,64 +743,60 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
         </div>
       )}
 
-      <div className="romantic-book-stage" ref={bookRef}>
+      <div className="news-stage" ref={bookRef}>
         {bookNotice && <div className="romantic-book-notice">✓ {bookNotice}</div>}
 
-        <div className={`romantic-book${reducedMotion ? " reduced-motion" : ""}`}>
-          <div className="romantic-page-block" aria-hidden="true" />
-
-          <div className="romantic-book-inside">
-            {visibleCouple ? (
-              <>
-                <img className="romantic-couple-image is-page-in" key={`img-${visibleCouple.id}`} src={visibleCouple.image} alt="" />
-                <div className="romantic-image-shade" />
-                <div className="romantic-couple-overlay" key={`name-${visibleCouple.id}`}>
-                  <div className="romantic-couple-name">
-                    <span>{visibleCouple.names}</span>
-                    <span className="romantic-couple-flag">{visibleCouple.flag}</span>
-                  </div>
-                </div>
-              </>
-            ) : (
-              <div className="romantic-empty-page">Add the first friends.</div>
-            )}
+        <article
+          className="news-paper"
+          lang="en"
+          key={story ? story.id : "empty"}
+          onClick={() => setPaused((value) => !value)}
+          aria-label="The Gwamo News. Tap to pause or continue."
+        >
+          <div className="news-ears">
+            <span>Vol. 1 · No. {safeIndex + 1}</span>
+            <span>Free</span>
+          </div>
+          <h2 className="news-mast">The Gwamo News</h2>
+          <div className="news-dateline">
+            <span>{newsDate(story?.createdAt)}</span>
+            <span className="news-motto">Every friendship has a story</span>
           </div>
 
-          {pageTurning && turningCouple && (
-            <div className="romantic-turn-page is-turning" aria-hidden="true">
-              <div className="romantic-turn-front">
-                <img className="romantic-couple-image" src={turningCouple.image} alt="" />
-                <div className="romantic-image-shade" />
-                <div className="romantic-couple-overlay">
-                  <div className="romantic-couple-name">
-                    <span>{turningCouple.names}</span>
-                    <span className="romantic-couple-flag">{turningCouple.flag}</span>
-                  </div>
-                </div>
-              </div>
-              <div className="romantic-turn-back" />
-            </div>
+          {story ? (
+            <>
+              {story.title && (
+                <h3 className="news-headline">
+                  {story.title}
+                  {story.flag ? <span className="news-flag"> {story.flag}</span> : null}
+                </h3>
+              )}
+              {story.image && (
+                <figure className="news-photo" onContextMenu={(event) => event.preventDefault()}>
+                  <img src={story.image} alt={story.title || "News photo"} loading="lazy" draggable={false} />
+                </figure>
+              )}
+              {story.description && (
+                <p className={`news-body${story.description.length > 420 ? " is-columns" : ""}`}>{story.description}</p>
+              )}
+            </>
+          ) : (
+            <p className="news-empty">No news yet.</p>
           )}
 
-          <div className={`romantic-book-cover${coverOpen ? " is-open" : ""}`} aria-hidden="true">
-            <div className="romantic-cover-front">
-              <div className="romantic-cover-frame" />
-              <div className="romantic-cover-friends" aria-hidden="true"><span /><span /></div>
-              <div className="romantic-cover-title">
-                <span>Friendship</span>
-                <span>Stories</span>
-              </div>
-            </div>
-
-            <div className="romantic-cover-back">
-              <div className="romantic-cover-back-text">
-                Every friendship
-                <br />
-                has a story.
-              </div>
-            </div>
+          <div className="news-foot">
+            <span>gwamo.com</span>
+            <span>{paused ? "⏸ Paused · tap to continue" : `Page ${safeIndex + 1} of ${stories.length}`}</span>
           </div>
-        </div>
+        </article>
+
+        {stories.length > 1 && (
+          <div className="news-nav">
+            <button type="button" aria-label="Previous page" onClick={() => goTo(-1)}>‹</button>
+            <span>{safeIndex + 1} / {stories.length}</span>
+            <button type="button" aria-label="Next page" onClick={() => goTo(1)}>›</button>
+          </div>
+        )}
       </div>
 
           <button
@@ -950,6 +819,8 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
       <audio ref={audioRef} preload="metadata" onEnded={handleSongEnded} />
 
       <style>{`
+        @import url("https://fonts.googleapis.com/css2?family=UnifrakturMaguntia&family=Playfair+Display:wght@700;900&display=swap");
+
         .romantic-stories-root {
           width: min(100%, 560px);
           min-height: 100svh;
@@ -1174,317 +1045,6 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
           animation: romanticNoticeIn .26s ease both;
         }
 
-        .romantic-book-stage {
-          position: relative;
-          width: 100%;
-          padding: 18px 15px 24px 24px;
-          box-sizing: border-box;
-          border-radius: 26px;
-          background:
-            radial-gradient(ellipse at 42% 44%, rgba(30,44,76,.85), rgba(10,15,28,.98) 72%);
-          box-shadow:
-            inset 0 0 0 1px rgba(255,255,255,.04),
-            0 28px 70px rgba(0,0,0,.50);
-        }
-
-        .romantic-book {
-          position: relative;
-          width: 100%;
-          aspect-ratio: 3 / 4;
-          min-height: 390px;
-          perspective: 1700px;
-          perspective-origin: 35% 44%;
-        }
-
-        .romantic-page-block {
-          position: absolute;
-          inset: 6px -8px -9px 7px;
-          border-radius: 5px 13px 13px 5px;
-          background:
-            repeating-linear-gradient(
-              0deg,
-              #f1e7d3 0 2px,
-              #b9ac92 2px 3px,
-              #f8efdd 3px 5px
-            );
-          box-shadow:
-            7px 10px 18px rgba(0,0,0,.58),
-            inset -4px 0 5px rgba(84,66,46,.16);
-          transform: translateZ(-2px);
-        }
-
-        .romantic-book-inside,
-        .romantic-turn-front,
-        .romantic-turn-back {
-          overflow: hidden;
-          border: 2px solid #b9a078;
-          border-radius: 5px 12px 12px 5px;
-          background: #12070e;
-        }
-
-        .romantic-book-inside {
-          position: absolute;
-          inset: 0;
-          box-shadow: inset 10px 0 22px rgba(0,0,0,.42);
-        }
-
-        .romantic-turn-page {
-          position: absolute;
-          inset: 0;
-          z-index: 2;
-          transform-origin: 0 50%;
-          transform: rotateY(0deg);
-          transform-style: preserve-3d;
-          filter: drop-shadow(0 5px 5px rgba(0,0,0,.10));
-          pointer-events: none;
-          will-change: transform, filter;
-        }
-
-        .romantic-turn-page.is-turning {
-          animation: romanticPageTurn ${PAGE_TURN_MS}ms cubic-bezier(.45,.05,.15,1) forwards;
-        }
-
-        @keyframes romanticPageTurn {
-          0% {
-            transform: rotateY(0deg);
-            filter: drop-shadow(0 5px 5px rgba(0,0,0,.10));
-          }
-          35% {
-            filter: drop-shadow(16px 11px 20px rgba(0,0,0,.36));
-          }
-          50% {
-            transform: rotateY(-92deg);
-            filter: drop-shadow(28px 15px 30px rgba(0,0,0,.54));
-          }
-          65% {
-            filter: drop-shadow(14px 9px 18px rgba(0,0,0,.34));
-          }
-          100% {
-            transform: rotateY(-178deg);
-            filter: drop-shadow(1px 2px 4px rgba(0,0,0,.12));
-          }
-        }
-
-        .romantic-turn-front,
-        .romantic-turn-back {
-          position: absolute;
-          inset: 0;
-          backface-visibility: hidden;
-        }
-
-        .romantic-turn-front {
-          position: absolute;
-        }
-
-        .romantic-turn-front::before {
-          content: "";
-          position: absolute;
-          inset: 0;
-          z-index: 3;
-          background: linear-gradient(
-            100deg,
-            rgba(255,255,255,0) 32%,
-            rgba(255,255,255,.20) 49%,
-            rgba(255,255,255,0) 64%
-          );
-          opacity: 0;
-          pointer-events: none;
-        }
-
-        .romantic-turn-page.is-turning .romantic-turn-front::before {
-          animation: romanticPageSheen ${PAGE_TURN_MS}ms cubic-bezier(.45,.05,.15,1) forwards;
-        }
-
-        @keyframes romanticPageSheen {
-          0%, 100% { opacity: 0; }
-          42%, 58% { opacity: 1; }
-        }
-
-        .romantic-turn-back {
-          transform: rotateY(180deg) translateZ(1px);
-          background:
-            repeating-linear-gradient(
-              0deg,
-              #eee1c7 0 2px,
-              #cbbb9e 2px 3px,
-              #f6ecd7 3px 5px
-            );
-          box-shadow: inset -12px 0 20px rgba(87,62,38,.18);
-        }
-
-        .romantic-couple-image {
-          position: absolute;
-          inset: 0;
-          width: 100%;
-          height: 100%;
-          display: block;
-          object-fit: cover;
-        }
-
-        .romantic-image-shade {
-          position: absolute;
-          inset: 0;
-          background:
-            linear-gradient(
-              180deg,
-              rgba(7,3,7,.03) 0%,
-              rgba(7,3,7,.07) 42%,
-              rgba(7,3,7,.74) 100%
-            );
-          pointer-events: none;
-        }
-
-        .romantic-couple-overlay {
-          position: absolute;
-          left: 0;
-          right: 0;
-          bottom: 0;
-          padding: 20px 17px 22px;
-          z-index: 2;
-        }
-
-        .romantic-couple-name {
-          display: inline-flex;
-          align-items: center;
-          gap: 9px;
-          max-width: 94%;
-          padding: 8px 12px;
-          border-radius: 999px;
-          color: #fff;
-          background: rgba(10,4,13,.34);
-          backdrop-filter: blur(5px);
-          font-family: Georgia, "Times New Roman", serif;
-          font-size: clamp(19px, 5.4vw, 27px);
-          font-style: italic;
-          line-height: 1.1;
-          text-shadow:
-            0 2px 10px rgba(0,0,0,.55),
-            0 0 16px rgba(255,181,71,.45);
-          box-shadow: 0 0 15px rgba(255,181,71,.18);
-          animation:
-            romanticNameIn .6s cubic-bezier(.3,1.3,.5,1) .3s both,
-            romanticNameFloat 4.8s ease-in-out .9s infinite;
-        }
-
-        .romantic-couple-flag {
-          flex: 0 0 auto;
-          font-style: normal;
-          filter: drop-shadow(0 0 7px rgba(255,255,255,.25));
-        }
-
-        .romantic-empty-page {
-          height: 100%;
-          display: grid;
-          place-items: center;
-          color: rgba(255,255,255,.48);
-          font-family: Georgia, "Times New Roman", serif;
-          font-size: 18px;
-        }
-
-        .romantic-book-cover {
-          position: absolute;
-          inset: 0;
-          z-index: 4;
-          transform-origin: 0 50%;
-          transform: rotateY(0deg);
-          transform-style: preserve-3d;
-          transition: transform ${OPEN_MS}ms cubic-bezier(.45,0,.2,1);
-          pointer-events: none;
-        }
-
-        .romantic-book-cover.is-open {
-          transform: rotateY(-172deg);
-        }
-
-        .romantic-cover-front,
-        .romantic-cover-back {
-          position: absolute;
-          inset: 0;
-          overflow: hidden;
-          border-radius: 5px 13px 13px 5px;
-          backface-visibility: hidden;
-        }
-
-        .romantic-cover-front {
-          display: flex;
-          flex-direction: column;
-          align-items: center;
-          justify-content: center;
-          padding: 28px;
-          box-sizing: border-box;
-          color: #fff5f8;
-          border: 1px solid #2e3b5c;
-          background:
-            radial-gradient(circle at 72% 18%, rgba(255,181,71,.16), transparent 24%),
-            radial-gradient(circle at 25% 78%, rgba(61,214,198,.14), transparent 32%),
-            repeating-linear-gradient(24deg, rgba(255,255,255,.025) 0 1px, transparent 1px 4px),
-            linear-gradient(145deg, #1d2a48 0%, #17223a 46%, #0f1628 100%);
-          box-shadow:
-            inset 14px 0 16px rgba(0,0,0,.42),
-            inset -2px 0 0 rgba(255,226,236,.12),
-            7px 5px 16px rgba(0,0,0,.48);
-          transform: translateZ(1px);
-        }
-
-        .romantic-cover-frame {
-          position: absolute;
-          inset: 17px 16px 17px 22px;
-          border: 1px solid rgba(255,181,71,.35);
-          border-radius: 4px 10px 10px 4px;
-          box-shadow: inset 0 0 30px rgba(255,160,200,.03);
-        }
-
-        .romantic-cover-heart {
-          position: relative;
-          z-index: 1;
-          margin-bottom: 13px;
-          color: #ffb1d0;
-          font-size: 30px;
-          text-shadow:
-            0 0 10px rgba(255,119,174,.72),
-            0 0 24px rgba(255,53,140,.42);
-        }
-
-        .romantic-cover-title {
-          position: relative;
-          z-index: 1;
-          display: flex;
-          flex-direction: column;
-          align-items: center;
-          font-family: Georgia, "Times New Roman", serif;
-          font-size: clamp(36px, 9.5vw, 58px);
-          font-weight: 500;
-          line-height: .94;
-          letter-spacing: -.035em;
-          text-align: center;
-          text-shadow: 0 3px 16px rgba(0,0,0,.45);
-        }
-
-        .romantic-cover-back {
-          display: grid;
-          place-items: center;
-          padding: 28px;
-          box-sizing: border-box;
-          transform: rotateY(180deg) translateZ(1px);
-          border: 1px solid #c6b38e;
-          background:
-            repeating-linear-gradient(
-              45deg,
-              #d6c8a9 0 2px,
-              #eadfc4 2px 6px
-            );
-          color: #65573c;
-          box-shadow: inset -12px 0 25px rgba(69,47,29,.16);
-          font-family: Georgia, "Times New Roman", serif;
-          font-style: italic;
-          text-align: center;
-        }
-
-        .romantic-cover-back-text {
-          font-size: 17px;
-          line-height: 1.5;
-        }
-
         .romantic-sound-fab {
   position: fixed;
   right: 16px;
@@ -1522,21 +1082,6 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
   cursor: pointer;
 }
 
-        .romantic-cover-friends { position: relative; z-index: 1; display: flex; margin-bottom: 16px; }
-        .romantic-cover-friends span { width: 46px; height: 46px; border-radius: 50%; border: 3px solid #17223a; }
-        .romantic-cover-friends span:first-child { background: #ffb547; }
-        .romantic-cover-friends span:last-child { margin-left: -14px; background: #3dd6c6; }
-        /* High-five each time the book closes, just before it opens again */
-        .romantic-book-cover:not(.is-open) .romantic-cover-friends span:first-child { animation: romanticFiveLeft .7s cubic-bezier(.3,1.5,.5,1) .1s both; }
-        .romantic-book-cover:not(.is-open) .romantic-cover-friends span:last-child { animation: romanticFiveRight .7s cubic-bezier(.3,1.5,.5,1) .1s both; }
-        @keyframes romanticFiveLeft { from { transform: translateX(-26px); } to { transform: translateX(0); } }
-        @keyframes romanticFiveRight { from { transform: translateX(26px); } to { transform: translateX(0); } }
-
-        /* Each new page: photo fades in, then the name slides up */
-        .romantic-couple-image.is-page-in { animation: romanticPageIn .5s ease both; }
-        @keyframes romanticPageIn { from { opacity: 0; transform: scale(1.04); } to { opacity: 1; transform: scale(1); } }
-        @keyframes romanticNameIn { from { opacity: 0; transform: translate3d(0,16px,0); } to { opacity: 1; transform: translate3d(0,0,0); } }
-
         /* The five vibe colors drifting softly behind the page */
         .romantic-vibe-dots { position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
         .romantic-vibe-dots span { position: absolute; width: 110px; height: 110px; border-radius: 50%; filter: blur(28px); opacity: .22; animation: romanticDrift 18s ease-in-out infinite alternate; }
@@ -1567,34 +1112,61 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
             padding-left: 12px;
             padding-right: 12px;
           }
-
-          .romantic-book-stage {
-            padding: 14px 12px 20px 19px;
-          }
-
-          .romantic-book {
-            min-height: 365px;
-          }
         }
 
         @media (prefers-reduced-motion: reduce) {
-          .romantic-book-cover {
-            transition-duration: 1ms !important;
-          }
-
-          .romantic-turn-page.is-turning,
-          .romantic-turn-page.is-turning .romantic-turn-front::before {
-            animation-duration: 1ms !important;
-          }
-
-          .romantic-couple-name,
-          .romantic-couple-image.is-page-in,
-          .romantic-cover-friends span,
-          .romantic-vibe-dots span {
+          .romantic-vibe-dots span,
+          .news-paper {
             animation: none !important;
           }
         }
-      `}</style>
+
+        /* ===== The Gwamo News: a real printed newspaper look ===== */
+        .news-stage { position: relative; padding: 14px 4px 6px; }
+        .news-paper {
+          position: relative;
+          display: block;
+          width: 100%;
+          margin: 0 auto;
+          padding: 14px 16px 12px;
+          box-sizing: border-box;
+          color: #1c1a16;
+          background-color: #f2ead8;
+          background-image:
+            linear-gradient(180deg, transparent 49.6%, rgba(60,45,20,.10) 50%, rgba(255,255,255,.45) 50.4%, transparent 51%),
+            radial-gradient(ellipse at 25% 15%, rgba(255,255,255,.6), transparent 55%),
+            radial-gradient(ellipse at 85% 95%, rgba(140,105,50,.16), transparent 55%),
+            radial-gradient(ellipse at 0% 60%, rgba(140,105,50,.10), transparent 40%),
+            repeating-linear-gradient(0deg, rgba(0,0,0,.014) 0 1px, transparent 1px 3px);
+          border-radius: 2px;
+          box-shadow: 0 1px 0 rgba(0,0,0,.08), 0 4px 10px rgba(0,0,0,.28), 0 22px 44px rgba(0,0,0,.45);
+          font-family: Georgia, "Times New Roman", Times, serif;
+          transform: rotate(-.6deg);
+          animation: newsIn .75s cubic-bezier(.2,.8,.2,1) both;
+          cursor: pointer;
+          -webkit-tap-highlight-color: transparent;
+        }
+        .news-paper::after { content: ""; position: absolute; right: 0; bottom: 0; width: 26px; height: 26px; background: linear-gradient(135deg, transparent 50%, rgba(0,0,0,.10) 50%, #e3d8bf 60%); pointer-events: none; }
+        @keyframes newsIn { from { opacity: 0; transform: rotate(-5deg) translateY(26px) scale(.96); } to { opacity: 1; transform: rotate(-.6deg); } }
+        .news-ears { display: flex; justify-content: space-between; gap: 8px; color: #4a4335; font-size: 9.5px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; }
+        .news-mast { margin: 6px 0 5px; color: #14120e; font-family: "UnifrakturMaguntia", "Old English Text MT", Georgia, serif; font-size: clamp(34px, 11vw, 54px); font-weight: 400; line-height: 1; text-align: center; letter-spacing: .01em; }
+        .news-dateline { display: flex; justify-content: space-between; gap: 8px; padding: 5px 0 4px; border-top: 3px double #1c1a16; border-bottom: 1px solid #1c1a16; color: #3b352a; font-size: 10.5px; font-style: italic; }
+        .news-motto { text-align: right; }
+        .news-headline { margin: 12px 0 9px; color: #111; font-family: "Playfair Display", Georgia, serif; font-size: clamp(24px, 7.4vw, 36px); font-weight: 900; line-height: 1.07; letter-spacing: -.01em; text-align: center; overflow-wrap: anywhere; }
+        .news-flag { font-size: .7em; }
+        .news-photo { margin: 2px 0 10px; }
+        .news-photo img { display: block; width: 100%; max-height: 320px; object-fit: cover; border: 1px solid #2a261e; filter: grayscale(.8) sepia(.28) contrast(1.08); -webkit-user-drag: none; -webkit-touch-callout: none; user-select: none; }
+        .news-body { margin: 0; color: #211e18; font-size: 14.5px; line-height: 1.55; text-align: justify; -webkit-hyphens: auto; hyphens: auto; white-space: pre-line; overflow-wrap: anywhere; }
+        .news-body::first-letter { float: left; padding: 3px 6px 0 0; color: #111; font-family: "Playfair Display", Georgia, serif; font-size: 3.2em; font-weight: 900; line-height: .82; }
+        .news-body.is-columns { font-size: 13.5px; column-count: 2; column-gap: 16px; column-rule: 1px solid rgba(28,26,22,.35); }
+        @media (max-width: 350px) { .news-body.is-columns { column-count: 1; } }
+        .news-empty { margin: 18px 0; color: #4a4335; font-style: italic; text-align: center; }
+        .news-foot { display: flex; justify-content: space-between; gap: 8px; margin-top: 12px; padding-top: 5px; border-top: 1px solid #1c1a16; color: #4a4335; font-size: 9.5px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+        .news-nav { display: flex; align-items: center; justify-content: center; gap: 16px; margin-top: 14px; color: rgba(255,255,255,.75); font-size: 12px; font-weight: 800; font-variant-numeric: tabular-nums; }
+        .news-nav button { width: 38px; height: 38px; border: 0; border-radius: 50%; color: #fff; background: #131a2b; font-size: 22px; line-height: 1; cursor: pointer; }
+        .news-textarea { min-height: 120px; padding-top: 11px; padding-bottom: 11px; line-height: 1.45; resize: vertical; font-family: inherit; }
+        .news-remove-photo { margin: -3px 0 9px; }
+`}</style>
     </section>
   );
 }
