@@ -11,7 +11,7 @@ import {
   useState,
   memo,
 } from "react";
-import { X, Menu, Info, HelpCircle, ShieldCheck } from "lucide-react";
+import { X, Menu, Info, HelpCircle, ShieldCheck, Music } from "lucide-react";
 import countries from "world-countries";
 
 const API_URL = "https://kitchenbrain.cucina656.workers.dev";
@@ -58,6 +58,7 @@ const GWAMO_TEXT = {
     listen_failed: "Could not start listening. Check your connection and try again.",
     online_now: ({ n }) => `${n} ${n === 1 ? "person" : "people"} on Gwamo right now`,
     online_rooms: "in Rooms", online_friends: "in Friends", online_you: "You are counted too.",
+    meeting: "Meeting",
   },
   rw: {
     tab_online: "Ibyumba", tab_friends: "Inshuti", close: "Funga",
@@ -88,6 +89,7 @@ const GWAMO_TEXT = {
     listen_failed: "Ntibishobotse gutangira kumva. Reba interineti yawe wongere ugerageze.",
     online_now: ({ n }) => `Abantu ${n} bari kuri Gwamo ubu`,
     online_rooms: "mu Byumba", online_friends: "mu Nshuti", online_you: "Nawe urabaruwe.",
+    meeting: "Inama",
   },
 };
 const GwamoLangContext = createContext("en");
@@ -185,6 +187,7 @@ function Home() {
     }
   });
   const [showInfoModal, setShowInfoModal] = useState(null);
+  const [mediaAsk, setMediaAsk] = useState(false); // "Add media" chosen in the menu
   const [lang, setLang] = useState(gwamoStartLang);
   const chooseLang = useCallback((code) => {
     setLang(code);
@@ -202,8 +205,9 @@ function Home() {
   return (
     <GwamoLangContext.Provider value={lang}>
     <div className={`home-page${activeCategory === "social-life" ? " is-social-life-mode" : ""}`}>
-      <GwamoTopBar onOpenInfo={setShowInfoModal} lang={lang} onLang={chooseLang} page={activeCategory === "online" ? "rooms" : "friends"} />
-      {activeCategory === "online" ? <OnlineVoiceLanding /> : <SocialLifeLanding lang={lang} />}
+      <GwamoTopBar onOpenInfo={setShowInfoModal} lang={lang} onLang={chooseLang} page={activeCategory === "online" ? "rooms" : "friends"}
+        onAddMedia={() => { if (activeCategory !== "online") openTab("online"); setMediaAsk(true); }} />
+      {activeCategory === "online" ? <OnlineVoiceLanding mediaAsk={mediaAsk} onMediaAskDone={() => setMediaAsk(false)} /> : <SocialLifeLanding lang={lang} />}
       {showInfoModal && <InfoModal topic={showInfoModal} onClose={() => setShowInfoModal(null)} />}
       <nav className="bottom-nav" aria-label="Primary">
         <div className="bottom-nav-scroll">
@@ -310,7 +314,7 @@ function GwamoPresence({ page }) {
   );
 }
 
-const GwamoTopBar = memo(function GwamoTopBar({ onOpenInfo, lang, onLang, page }) {
+const GwamoTopBar = memo(function GwamoTopBar({ onOpenInfo, lang, onLang, page, onAddMedia }) {
   const t = useT();
   const [showMenu, setShowMenu] = useState(false);
   const closeMenu = () => setShowMenu(false);
@@ -336,6 +340,7 @@ const GwamoTopBar = memo(function GwamoTopBar({ onOpenInfo, lang, onLang, page }
                   <button type="button" key={l.code} className={`gwamo-lang-btn${lang === l.code ? " is-active" : ""}`} aria-pressed={lang === l.code} onClick={() => { onLang(l.code); closeMenu(); }}>{l.label}</button>
                 ))}
               </div>
+              {onAddMedia && <button type="button" className="dropdown-item" onClick={() => { closeMenu(); onAddMedia(); }}><Music size={18} aria-hidden="true" />{t("add_media")}</button>}
               <button type="button" className="dropdown-item" onClick={open("about")}><Info size={18} aria-hidden="true" />{t("menu_about")}</button>
               <button type="button" className="dropdown-item" onClick={open("help")}><HelpCircle size={18} aria-hidden="true" />{t("menu_help")}</button>
               <button type="button" className="dropdown-item" onClick={open("privacy")}><ShieldCheck size={18} aria-hidden="true" />{t("menu_privacy")}</button>
@@ -993,7 +998,7 @@ function VoiceTicker({ items }) {
   );
 }
 
-function OnlineVoiceLanding() {
+function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone }) {
   const roomLang = useContext(GwamoLangContext);
   const t = useT();
   const saved = useMemo(() => voiceReadJson(VOICE_PROFILE_KEY), []);
@@ -1018,6 +1023,11 @@ function OnlineVoiceLanding() {
   const [mediaId, setMediaId] = useState("");
   const [soundOn, setSoundOn] = useState(false);
   const [mediaAdminOpen, setMediaAdminOpen] = useState(false);
+  useEffect(() => {
+    if (!mediaAsk) return;
+    setMediaAdminOpen(true);
+    if (onMediaAskDone) onMediaAskDone();
+  }, [mediaAsk, onMediaAskDone]);
   const [mediaFailed, setMediaFailed] = useState(false);
   const [noPicture, setNoPicture] = useState(false);
   // Interest rooms
@@ -1072,8 +1082,8 @@ function OnlineVoiceLanding() {
           setRooms(data.rooms);
           setRoomsTotal(Number(data.total) || 0);
           setNoteAll(String(data.note_all || ""));
-          // The saved room was closed or deleted: fall back to the first open room.
-          if (data.rooms.length && !data.rooms.some((r) => r.slug === roomSlugRef.current) && phase !== "live") {
+          // Everyone meets in one place: the first open room in the order set in King.
+          if (data.rooms.length && data.rooms[0].slug !== roomSlugRef.current && phase !== "live") {
             const first = data.rooms[0].slug;
             roomSlugRef.current = first;
             setRoomSlug(first);
@@ -1529,15 +1539,14 @@ function OnlineVoiceLanding() {
   const currentRoom = roomFromList || voiceRoomLabel((joinedRoom && joinedRoom.slug === roomSlug ? joinedRoom : null) || (roomSlug === "general" ? VOICE_FALLBACK_ROOM : { ...VOICE_FALLBACK_ROOM, slug: roomSlug, name: roomSlug }), roomLang);
   const roomLabel = `${currentRoom.emoji ? `${currentRoom.emoji} ` : ""}${currentRoom.name}`;
   const roomCount = live ? participants.length : (roomInfo.count ?? roomFromList?.count ?? null);
-  const roomChips = voiceSortRooms(rooms);
   const mediaIcon = currentMedia && currentMedia.kind !== "audio" ? "\u{1F3AC}" : "\u{1F3B5}";
 
   const entrySheet = (
     <VoicePortal>
       <div className={`voice-sheet-backdrop${sheetVp && sheetVp.height < 430 ? " is-compact" : ""}`} style={sheetVp} onFocus={sheetFocusIn} onMouseDown={(e) => { if (e.target === e.currentTarget && phase !== "connecting") setAskOpen(false); }}>
-        <div className="voice-entry voice-sheet" role="dialog" aria-modal="true" aria-label={t("join_room", { room: roomLabel })}>
+        <div className="voice-entry voice-sheet" role="dialog" aria-modal="true" aria-label={t("join_room", { room: t("meeting") })}>
           <div className="voice-sheet-head">
-            <h2>{showWelcomeBack ? t("welcome_back_room", { room: roomLabel }) : t("join_room", { room: roomLabel })}</h2>
+            <h2>{showWelcomeBack ? t("welcome_back_room", { room: t("meeting") }) : t("join_room", { room: t("meeting") })}</h2>
             <button type="button" className="voice-sheet-close" aria-label="Close" onClick={() => setAskOpen(false)} disabled={phase === "connecting"}>{"\u2715"}</button>
           </div>
           <div className="voice-sheet-body">
@@ -1635,15 +1644,12 @@ function OnlineVoiceLanding() {
           <span className="online-live-dot"></span>
           {configured ? t("live") : t("opening_soon_caps")}
         </div>
-        <button type="button" className="online-participant-count vr-room-pill" onClick={() => setRoomSheetOpen(true)}
-          aria-label={`Room: ${currentRoom.name}. ${roomCount ?? 0} in this room. Change room`}>
-          <span aria-hidden="true">{currentRoom.emoji || "\u{1F4AC}"}</span>
-          <span className="vr-room-pill-name">{currentRoom.name}</span>
+        <div className="online-participant-count vr-room-pill vr-meeting-pill" aria-label={`${t("meeting")}: ${roomCount ?? 0}`}>
+          <span className="vr-room-pill-name">{t("meeting")}</span>
           <span className="vr-room-pill-sep" aria-hidden="true">{"\u00b7"}</span>
           <span aria-hidden="true">{"\u{1F465}"}</span>
           <span className="vr-count-n" aria-live="polite">{roomCount === null || roomCount === undefined ? "\u2013" : roomCount}</span>
-          <span className="vr-room-pill-caret" aria-hidden="true">{"\u25BE"}</span>
-        </button>
+        </div>
       </header>
 
       <div className="vr-notices">
@@ -1682,7 +1688,6 @@ function OnlineVoiceLanding() {
           ]} />
         </span>
         {mediaItems.length > 1 && <button type="button" className="vr-chip" onClick={nextMedia}>{"\u23ED"} {t("next")}</button>}
-        <button type="button" className="vr-chip vr-add" onClick={() => setMediaAdminOpen(true)}>{"\uFF0B"} {t("add_media")}</button>
       </div>
 
       {/* Remote audio elements are attached here (kept in the DOM, visually hidden). */}
@@ -1704,23 +1709,11 @@ function OnlineVoiceLanding() {
         </div>
       ) : (
         <div className="voice-controls vr-join-dock">
-          {configured && roomChips.length > 0 && (
-            <div className="vr-rooms-row" role="group" aria-label={t("choose_room")}>
-              {roomChips.map((r) => (
-                <button type="button" key={r.slug} className={`vr-room-chip${r.slug === roomSlug ? " is-current" : ""}`} onClick={() => pickRoom(r.slug)} aria-pressed={r.slug === roomSlug}>
-                  <span aria-hidden="true">{r.emoji || "\u{1F4AC}"}</span>
-                  <span>{r.name}</span>
-                  {r.count > 0 && <b>{r.count}</b>}
-                </button>
-              ))}
-              <button type="button" className="vr-room-chip vr-room-chip-all" onClick={() => setRoomSheetOpen(true)}>{t("all_rooms")} {"\u25B8"}</button>
-            </div>
-          )}
           {formError && !askOpen && <div className="voice-banner is-bad" role="alert">{formError}</div>}
           <button type="button" className="online-join-button" onClick={() => { setFormError(""); setAskOpen(true); }} disabled={!configured || phase === "connecting"}>
-            {!configured ? t("opening_soon") : phase === "connecting" ? t("connecting") : `\u{1F399}\uFE0F ${t("join_room", { room: roomLabel })}`}
+            {!configured ? t("opening_soon") : phase === "connecting" ? t("connecting") : `\u{1F399}\uFE0F ${t("join_room", { room: t("meeting") })}`}
           </button>
-          <small className="voice-mic-note">{roomsTotal ? t("talking_all", { n: roomsTotal }) : ""}{hasSaved ? t("welcome_back_user", { name: username }) : t("quick_join")}</small>
+          <small className="voice-mic-note">{hasSaved ? t("welcome_back_user", { name: username }) : t("quick_join")}</small>
         </div>
       )}
 
@@ -3427,6 +3420,12 @@ function HomeStylesInner() {
       html.gw-lite .vr-person.is-speaking .online-person-avatar { box-shadow: 0 0 0 4px #34d399 !important; }
       html.gw-lite .vr-person { transition: none; }
       .vr-novideo { font-size: 13px; }
+
+      /* Meeting pill (no room switching) and a compact Join card */
+      .online-voice-page.vr-full .vr-meeting-pill { cursor: default; }
+      .online-voice-page.vr-full .vr-join-dock { align-items: center; gap: 4px; padding: 6px 14px 10px; }
+      .online-voice-page.vr-full .vr-join-dock .online-join-button { width: auto; max-width: 280px; min-height: 40px; padding: 0 22px; font-size: 14px; box-shadow: 0 6px 18px rgba(16, 185, 129, 0.3); }
+      .online-voice-page.vr-full .vr-join-dock .voice-mic-note { font-size: 11.5px; }
 
       /* Live visitors: red dot + number next to the logo (no border, no box) */
       .gwamo-brand { align-items: center; }
