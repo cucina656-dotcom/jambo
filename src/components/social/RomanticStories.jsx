@@ -556,12 +556,12 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
               <a
                 className="romantic-ask-pin"
                 href={`https://wa.me/250788484446?text=${encodeURIComponent(
-                  "Hello Gwamo Admin, I need the News PIN to manage The Gwamo News."
+                  "Hello Gwamo Agent, I need the News PIN to manage The Gwamo News."
                 )}`}
                 target="_blank"
                 rel="noreferrer"
               >
-                Ask admin for PIN
+                Ask Agent for PIN
               </a>
             </>
           ) : (
