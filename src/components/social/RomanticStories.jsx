@@ -841,7 +841,7 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
                 <div className="news-flag-only" aria-hidden="true">{story.flag}</div>
               ) : null}
               {story.image && (
-                <figure className="news-photo" onContextMenu={(event) => event.preventDefault()}>
+                <figure className={`news-photo${story.description ? "" : " is-tall"}`} onContextMenu={(event) => event.preventDefault()}>
                   <img src={story.image} alt={story.title || "News photo"} loading="lazy" draggable={false} />
                 </figure>
               )}
@@ -1234,16 +1234,18 @@ export default function RomanticStories({ onPlayMatchGame, onBrowseMeetSomeone }
         .news-headline { margin: 12px 0 9px; color: #111; font-family: "Playfair Display", Georgia, serif; font-size: clamp(20px, 6.2vw, 32px); font-weight: 900; line-height: 1.08; letter-spacing: -.01em; text-align: center; overflow-wrap: anywhere; }
         .news-flag { font-size: .7em; }
         .news-ears, .news-mast, .news-dateline, .news-headline, .news-flag-only, .news-foot { flex: 0 0 auto; }
-        .news-photo { flex: 0 1 auto; min-height: 90px; overflow: hidden; }
+        .news-photo { flex: 0 1 26vh; flex: 0 1 26svh; min-height: 90px; display: flex; justify-content: center; align-items: center; overflow: hidden; }
+        .news-photo.is-tall { flex: 1 1 0; min-height: 0; align-items: center; }
+                .news-body-wrap { margin-bottom: 12px; }
         .news-flag-only { margin: 10px 0 4px; font-size: 30px; line-height: 1; text-align: center; }
         .news-body-wrap { flex: 1 1 0; min-height: 96px; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; scrollbar-width: thin; scrollbar-color: rgba(28,26,22,.35) transparent; }
         .news-headline { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin-top: 10px !important; margin-bottom: 8px !important; }
         .news-photo { margin: 2px 0 10px; }
-        .news-photo img { display: block; width: 100%; height: 100%; max-height: 26vh; max-height: 26svh; object-fit: cover; border: 1px solid #2a261e; filter: grayscale(.8) sepia(.28) contrast(1.08); -webkit-user-drag: none; -webkit-touch-callout: none; user-select: none; }
+        .news-photo img { display: block; width: 100%; height: 100%; object-fit: contain; filter: grayscale(.8) sepia(.28) contrast(1.08); -webkit-user-drag: none; -webkit-touch-callout: none; user-select: none; }
         .news-body { margin: 0; color: #211e18; font-size: 14.5px; line-height: 1.55; text-align: justify; -webkit-hyphens: auto; hyphens: auto; white-space: pre-line; overflow-wrap: anywhere; }
         .news-body::first-letter { float: left; padding: 3px 6px 0 0; color: #111; font-family: "Playfair Display", Georgia, serif; font-size: 3.2em; font-weight: 900; line-height: .82; }
         .news-empty { margin: 18px 0; color: #4a4335; font-style: italic; text-align: center; }
-        .news-foot { display: flex; justify-content: space-between; gap: 8px; margin-top: 12px; padding-top: 5px; border-top: 1px solid #1c1a16; color: #4a4335; font-size: 9.5px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+        .news-foot { display: flex; justify-content: space-between; gap: 8px; margin-top: auto; padding-top: 5px; border-top: 1px solid #1c1a16; color: #4a4335; font-size: 9.5px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
         .news-nav { display: flex; align-items: center; justify-content: center; gap: 16px; margin-top: 10px; color: rgba(255,255,255,.75); font-size: 12px; font-weight: 800; font-variant-numeric: tabular-nums; }
         .news-nav button { width: 38px; height: 38px; border: 0; border-radius: 50%; color: #fff; background: #131a2b; font-size: 22px; line-height: 1; cursor: pointer; }
         .news-textarea { min-height: 120px; padding-top: 11px; padding-bottom: 11px; line-height: 1.45; resize: vertical; font-family: inherit; }
