@@ -11,7 +11,7 @@ import {
   useState,
   memo,
 } from "react";
-import { X, Menu, Info, HelpCircle, ShieldCheck, Music } from "lucide-react";
+import { X, Menu, Info, HelpCircle, ShieldCheck, Music, Users } from "lucide-react";
 import countries from "world-countries";
 
 const API_URL = "https://kitchenbrain.cucina656.workers.dev";
@@ -58,7 +58,7 @@ const GWAMO_TEXT = {
     listen_failed: "Could not start listening. Check your connection and try again.",
     online_now: ({ n }) => `${n} ${n === 1 ? "person" : "people"} on Gwamo right now`,
     online_rooms: "in Rooms", online_friends: "in Friends", online_you: "You are counted too.",
-    meeting: "Meeting",
+    meeting: "Meeting", meet_now: "Meet now",
   },
   rw: {
     tab_online: "Icyumba", tab_friends: "Inshuti", close: "Funga",
@@ -89,7 +89,7 @@ const GWAMO_TEXT = {
     listen_failed: "Ntibishobotse gutangira kumva. Reba interineti yawe wongere ugerageze.",
     online_now: ({ n }) => `Abantu ${n} bari kuri Gwamo ubu`,
     online_rooms: "mu Byumba", online_friends: "mu Nshuti", online_you: "Nawe urabaruwe.",
-    meeting: "Inama",
+    meeting: "Inama", meet_now: "Hura ubu",
   },
 };
 const GwamoLangContext = createContext("en");
@@ -1710,8 +1710,8 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone }) {
       ) : (
         <div className="voice-controls vr-join-dock">
           {formError && !askOpen && <div className="voice-banner is-bad" role="alert">{formError}</div>}
-          <button type="button" className="online-join-button" onClick={() => { setFormError(""); setAskOpen(true); }} disabled={!configured || phase === "connecting"}>
-            {!configured ? t("opening_soon") : phase === "connecting" ? t("connecting") : `\u{1F399}\uFE0F ${t("join_room", { room: t("meeting") })}`}
+          <button type="button" className="online-join-button vr-meet-now" onClick={() => { setFormError(""); setAskOpen(true); }} disabled={!configured || phase === "connecting"}>
+            {!configured ? t("opening_soon") : phase === "connecting" ? t("connecting") : <><Users size={18} strokeWidth={2.4} aria-hidden="true" /><span>{t("meet_now")}</span></>}
           </button>
           <small className="voice-mic-note">{hasSaved ? t("welcome_back_user", { name: username }) : t("quick_join")}</small>
         </div>
@@ -3426,6 +3426,10 @@ function HomeStylesInner() {
       .online-voice-page.vr-full .vr-join-dock { align-items: center; gap: 4px; padding: 6px 14px 10px; }
       .online-voice-page.vr-full .vr-join-dock .online-join-button { width: auto; max-width: 280px; min-height: 40px; padding: 0 22px; font-size: 14px; box-shadow: 0 6px 18px rgba(16, 185, 129, 0.3); }
       .online-voice-page.vr-full .vr-join-dock .voice-mic-note { font-size: 11.5px; }
+      /* "Meet now": Instagram-style gradient */
+      .online-voice-page.vr-full .vr-join-dock .online-join-button.vr-meet-now { gap: 8px; color: #fff; background: linear-gradient(45deg, #feda75 0%, #fa7e1e 22%, #d62976 50%, #962fbf 76%, #4f5bd5 100%); box-shadow: 0 6px 20px rgba(214, 41, 118, 0.4); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.25); }
+      .online-voice-page.vr-full .vr-join-dock .online-join-button.vr-meet-now:hover { box-shadow: 0 8px 26px rgba(214, 41, 118, 0.55); filter: brightness(1.05); }
+      .online-voice-page.vr-full .vr-join-dock .online-join-button.vr-meet-now svg { flex: 0 0 auto; }
 
       /* Live visitors: red dot + number next to the logo (no border, no box) */
       .gwamo-brand { align-items: center; }
