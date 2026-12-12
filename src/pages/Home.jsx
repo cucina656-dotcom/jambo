@@ -61,11 +61,11 @@ const GWAMO_TEXT = {
     meeting: "Meeting",
   },
   rw: {
-    tab_online: "Ibyumba", tab_friends: "Inshuti", close: "Funga",
+    tab_online: "Icyumba", tab_friends: "Inshuti", close: "Funga",
     tagline: "Ganira. Menyana. Gira inshuti.",
     menu_about: "Ibyerekeye Gwamo", menu_help: "Ubufasha", menu_privacy: "Ibanga ry'amakuru", menu_language: "Ururimi",
     live: "IKIGANIRO KIRI KUBA", opening_soon_caps: "BIRAZA VUBA", opening_soon: "Biraza vuba",
-    all_rooms: "Ibyumba byose", choose_room: "Hitamo icyumba",
+    all_rooms: "Icumba byose", choose_room: "Hitamo icyumba",
     join_room: "Injira mu {room}", welcome_back_room: "Murakaza neza \u00b7 {room}",
     join_now: "Injira ubu", continue_as: "Komeza nka {name}", connecting: "Birahuza\u2026",
     talking_all: ({ n }) => `Abantu ${n} bari kuganira mu byumba byose. `,
@@ -119,7 +119,7 @@ const INFO_CONTENT = {
     body:
       "Gwamo is where people meet through real conversation. Join a live room about something you care about, talk or just listen, and turn the people you click with into friends.",
     sections: [
-      { title: "\u{1F399}\uFE0F Live rooms", body: "Pick a room from the list on the Rooms screen, listen in, and tap the mic when you want to talk. Each room has its own people, music and videos." },
+      { title: "\u{1F399}\uFE0F Live rooms", body: "Press mic icon on screen, listen in, and tap the mic when you want to talk, and talk to any one on page, while listning to music or whatching video." },
       { title: "\u{1F44B} Make friends", body: "Play the Friend Game, share your vibe and interests, and find people who match you." },
       { title: "\u{1F4D6} Friendship Stories", body: "Real friendships that started on Gwamo." },
       { title: "\u{1F6E1}\uFE0F Safe by design", body: "Your phone number stays private. Moderators can pause, remove or block anyone who breaks the rules." },
@@ -142,7 +142,7 @@ const INFO_CONTENT_RW = {
     title: "Ibyerekeye Gwamo",
     eyebrow: "Banza muganire. Hanyuma mube inshuti.",
     body:
-      "Gwamo ni ahantu abantu bahurira binyuze mu biganiro nyabyo. Injira mu cyumba kivuga ku kintu ukunda, uvuge cyangwa wumve gusa, maze abo muhuje bakubere inshuti.",
+      "Gwamo ni ahantu abantu bahurira binyuze mu biganiro nyabyo. Injira mu cyumba cy'uruganiriro ukore Inama na bandi, uvuge cyangwa wumve gusa, maze abo muhuje bakubere inshuti.",
     sections: [
       { title: "\u{1F399}\uFE0F Ibyumba by'ibiganiro", body: "Hitamo icyumba ku rutonde ruri ahanditse Ibyumba, wumve ibiganiro, maze ukande kuri mikoro igihe ushaka kuvuga. Buri cyumba gifite abantu bacyo, indirimbo n'amashusho byacyo." },
       { title: "\u{1F44B} Gira inshuti", body: "Kina umukino w'inshuti, ugaragaze uko wiyumva n'ibyo ukunda, maze ubone abantu muhuje." },
