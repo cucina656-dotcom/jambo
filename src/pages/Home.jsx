@@ -205,7 +205,7 @@ function Home() {
   return (
     <GwamoLangContext.Provider value={lang}>
     <div className={`home-page${activeCategory === "social-life" ? " is-social-life-mode" : ""}`}>
-      <GwamoTopBar onOpenInfo={setShowInfoModal} lang={lang} onLang={chooseLang} page={activeCategory === "online" ? "rooms" : "friends"}
+      <GwamoTopBar onOpenInfo={setShowInfoModal} lang={lang} onLang={chooseLang} page={activeCategory === "online" ? "room" : "friends"}
         onAddMedia={() => { if (activeCategory !== "online") openTab("online"); setMediaAsk(true); }} />
       {activeCategory === "online" ? <OnlineVoiceLanding mediaAsk={mediaAsk} onMediaAskDone={() => setMediaAsk(false)} /> : <SocialLifeLanding lang={lang} />}
       {showInfoModal && <InfoModal topic={showInfoModal} onClose={() => setShowInfoModal(null)} />}
