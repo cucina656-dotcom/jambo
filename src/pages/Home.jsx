@@ -30,7 +30,7 @@ const GWAMO_LANGS = [
 ];
 const GWAMO_TEXT = {
   en: {
-    tab_online: "Rooms", tab_friends: "Friends", close: "Close",
+    tab_online: "Meeting", tab_friends: "Friends", close: "Close",
     tagline: "Talk. Connect. Make friends.",
     menu_about: "About Gwamo", menu_help: "Help", menu_privacy: "Privacy policy", menu_language: "Language",
     live: "LIVE CONVERSATION", opening_soon_caps: "OPENING SOON", opening_soon: "Opening soon",
@@ -57,11 +57,11 @@ const GWAMO_TEXT = {
     listen: "Listen", listening: "Listening", stop: "Stop", listen_hint: "Hear the room without joining.",
     listen_failed: "Could not start listening. Check your connection and try again.",
     online_now: ({ n }) => `${n} ${n === 1 ? "person" : "people"} on Gwamo right now`,
-    online_rooms: "in Rooms", online_friends: "in Friends", online_you: "You are counted too.",
+    online_rooms: "in the Meeting", online_friends: "in Friends", online_you: "You are counted too.",
     meeting: "Meeting", meet_now: "Meet now",
   },
   rw: {
-    tab_online: "Icyumba", tab_friends: "Inshuti", close: "Funga",
+    tab_online: "Inama", tab_friends: "Inshuti", close: "Funga",
     tagline: "Ganira. Menyana. Gira inshuti.",
     menu_about: "Ibyerekeye Gwamo", menu_help: "Ubufasha", menu_privacy: "Ibanga ry'amakuru", menu_language: "Ururimi",
     live: "IKIGANIRO KIRI KUBA", opening_soon_caps: "BIRAZA VUBA", opening_soon: "Biraza vuba",
@@ -88,7 +88,7 @@ const GWAMO_TEXT = {
     listen: "Umva", listening: "Urimo kumva", stop: "Hagarika", listen_hint: "Umva ibiganiro utinjiye.",
     listen_failed: "Ntibishobotse gutangira kumva. Reba interineti yawe wongere ugerageze.",
     online_now: ({ n }) => `Abantu ${n} bari kuri Gwamo ubu`,
-    online_rooms: "mu Byumba", online_friends: "mu Nshuti", online_you: "Nawe urabaruwe.",
+    online_rooms: "mu Nama", online_friends: "mu Nshuti", online_you: "Nawe urabaruwe.",
     meeting: "Inama", meet_now: "Hura ubu",
   },
 };
@@ -1719,7 +1719,7 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone }) {
 
       {!live && askOpen && entrySheet}
       {mediaAdminOpen && (
-        <VoiceMediaAdmin items={mediaItems} roomSlug={roomSlug} roomLabel={roomLabel} onClose={() => setMediaAdminOpen(false)}
+        <VoiceMediaAdmin items={mediaItems} roomSlug={roomSlug} roomLabel={currentRoom.name} onClose={() => setMediaAdminOpen(false)}
           onChanged={(newId) => { loadMedia(); if (newId) setMediaId(newId); }} />
       )}
       {roomSheetOpen && (
@@ -3426,9 +3426,10 @@ function HomeStylesInner() {
       .online-voice-page.vr-full .vr-join-dock { align-items: center; gap: 4px; padding: 6px 14px 10px; }
       .online-voice-page.vr-full .vr-join-dock .online-join-button { width: auto; max-width: 280px; min-height: 40px; padding: 0 22px; font-size: 14px; box-shadow: 0 6px 18px rgba(16, 185, 129, 0.3); }
       .online-voice-page.vr-full .vr-join-dock .voice-mic-note { font-size: 11.5px; }
-      /* "Meet now": Instagram-style gradient */
-      .online-voice-page.vr-full .vr-join-dock .online-join-button.vr-meet-now { gap: 8px; color: #fff; background: linear-gradient(45deg, #feda75 0%, #fa7e1e 22%, #d62976 50%, #962fbf 76%, #4f5bd5 100%); box-shadow: 0 6px 20px rgba(214, 41, 118, 0.4); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.25); }
-      .online-voice-page.vr-full .vr-join-dock .online-join-button.vr-meet-now:hover { box-shadow: 0 8px 26px rgba(214, 41, 118, 0.55); filter: brightness(1.05); }
+      /* "Meet now": classic Windows blue-screen look */
+      .online-voice-page.vr-full .vr-join-dock .online-join-button.vr-meet-now { gap: 9px; border: 2px solid #c0c0c0; border-radius: 4px; color: #fff; background: #0000aa; box-shadow: 3px 3px 0 #000; font-family: "Lucida Console", "Courier New", ui-monospace, monospace; font-weight: 700; letter-spacing: 0.04em; text-shadow: none; }
+      .online-voice-page.vr-full .vr-join-dock .online-join-button.vr-meet-now:hover { background: #0000c8; filter: none; box-shadow: 3px 3px 0 #000; }
+      .online-voice-page.vr-full .vr-join-dock .online-join-button.vr-meet-now:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 #000; }
       .online-voice-page.vr-full .vr-join-dock .online-join-button.vr-meet-now svg { flex: 0 0 auto; }
 
       /* Live visitors: red dot + number next to the logo (no border, no box) */
