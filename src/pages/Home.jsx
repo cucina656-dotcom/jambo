@@ -11,7 +11,7 @@ import {
   useState,
   memo,
 } from "react";
-import { X, Menu, Info, HelpCircle, ShieldCheck, Music, Users, Eye, EyeOff } from "lucide-react";
+import { X, Menu, Info, HelpCircle, ShieldCheck, Music, Users, Eye, EyeOff, Play, Pause, RotateCcw, RotateCw, SkipForward, Volume2, VolumeX } from "lucide-react";
 import countries from "world-countries";
 
 const API_URL = "https://kitchenbrain.cucina656.workers.dev";
@@ -902,12 +902,12 @@ function voiceYouTubeId(url) {
   return "";
 }
 // Plays a YouTube video behind the room: starts muted, follows "Tap for sound", and goes quiet while people talk.
-function VoiceYouTubeBg({ url, soundOn, quiet, loop, onEnded, onError }) {
+function VoiceYouTubeBg({ url, soundOn, quiet, loop, onEnded, onError, paused = false, apiRef }) {
   const hostRef = useRef(null);
   const playerRef = useRef(null);
   const readyRef = useRef(false);
-  const latest = useRef({ soundOn, quiet, onEnded, onError });
-  latest.current = { soundOn, quiet, onEnded, onError };
+  const latest = useRef({ soundOn, quiet, onEnded, onError, paused });
+  latest.current = { soundOn, quiet, onEnded, onError, paused };
   const videoId = voiceYouTubeId(url);
   const apply = useCallback(() => {
     const player = playerRef.current;
@@ -915,7 +915,8 @@ function VoiceYouTubeBg({ url, soundOn, quiet, loop, onEnded, onError }) {
     try {
       if (!latest.current.soundOn || latest.current.quiet) player.mute();
       else { player.unMute(); player.setVolume(Math.round(VOICE_MEDIA_LEVEL * 100)); }
-      player.playVideo();
+      if (latest.current.paused) player.pauseVideo();
+      else player.playVideo();
     } catch (e) { /* player not ready */ }
   }, []);
   useEffect(() => {
@@ -929,7 +930,7 @@ function VoiceYouTubeBg({ url, soundOn, quiet, loop, onEnded, onError }) {
         videoId,
         playerVars: { autoplay: 1, mute: 1, controls: 0, disablekb: 1, fs: 0, rel: 0, playsinline: 1, iv_load_policy: 3, modestbranding: 1, ...(loop ? { loop: 1, playlist: videoId } : {}) },
         events: {
-          onReady: () => { readyRef.current = true; apply(); },
+          onReady: () => { readyRef.current = true; if (apiRef) apiRef.current = playerRef.current; apply(); },
           onStateChange: (e) => { if (e.data === 0 && !loop && latest.current.onEnded) latest.current.onEnded(); },
           onError: () => { if (latest.current.onError) latest.current.onError(); },
         },
@@ -939,12 +940,74 @@ function VoiceYouTubeBg({ url, soundOn, quiet, loop, onEnded, onError }) {
       cancelled = true;
       readyRef.current = false;
       try { if (playerRef.current) playerRef.current.destroy(); } catch (e) { /* already gone */ }
+      if (apiRef && apiRef.current === playerRef.current) apiRef.current = null;
       playerRef.current = null;
       target.remove();
     };
-  }, [videoId, loop, apply]);
-  useEffect(() => { apply(); }, [soundOn, quiet, apply]);
+  }, [videoId, loop, apply]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { apply(); }, [soundOn, quiet, paused, apply]);
   return <div className="vr-media-yt" ref={hostRef} aria-hidden="true" />;
+}
+
+// Media controls shown at the very bottom while everything else is hidden (eye button):
+// play / pause, back 10 s, forward 10 s, a seek bar, next, and sound on/off. Only this viewer's player changes.
+function voiceTime(sec) {
+  const n = Math.max(0, Math.floor(Number(sec) || 0));
+  const h = Math.floor(n / 3600), m = Math.floor((n % 3600) / 60), s = n % 60;
+  return h ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}` : `${m}:${String(s).padStart(2, "0")}`;
+}
+function VoiceMediaControls({ kind, mediaRef, ytApiRef, paused, onTogglePlay, soundOn, onToggleSound, canNext, onNext }) {
+  const [pos, setPos] = useState({ t: 0, d: 0 });
+  const [drag, setDrag] = useState(null);
+  const read = useCallback(() => {
+    try {
+      if (kind === "youtube") {
+        const p = ytApiRef.current;
+        if (p && p.getCurrentTime) return { t: p.getCurrentTime() || 0, d: p.getDuration() || 0 };
+      } else {
+        const el = mediaRef.current;
+        if (el) return { t: el.currentTime || 0, d: Number.isFinite(el.duration) ? el.duration : 0 };
+      }
+    } catch (e) { /* player not ready */ }
+    return { t: 0, d: 0 };
+  }, [kind, mediaRef, ytApiRef]);
+  useEffect(() => {
+    const tick = () => setPos(read());
+    tick();
+    const timer = setInterval(tick, 500);
+    return () => clearInterval(timer);
+  }, [read]);
+  const seek = (sec) => {
+    const target = Math.max(0, pos.d ? Math.min(pos.d - 0.5, sec) : sec);
+    try {
+      if (kind === "youtube") ytApiRef.current?.seekTo(target, true);
+      else if (mediaRef.current) mediaRef.current.currentTime = target;
+    } catch (e) { /* ignore */ }
+    setPos((p) => ({ ...p, t: target }));
+  };
+  const shown = drag ?? pos.t;
+  const pct = pos.d ? Math.min(100, (shown / pos.d) * 100) : 0;
+  return (
+    <div className="vr-player" role="group" aria-label="Media controls">
+      {pos.d > 0 && (
+        <div className="vr-player-seek">
+          <span>{voiceTime(shown)}</span>
+          <input type="range" min={0} max={Math.floor(pos.d)} step={1} value={Math.floor(shown)} aria-label="Seek" style={{ "--vr-pct": `${pct}%` }}
+            onChange={(e) => setDrag(Number(e.target.value))}
+            onPointerUp={() => { if (drag !== null) { seek(drag); setDrag(null); } }}
+            onKeyUp={() => { if (drag !== null) { seek(drag); setDrag(null); } }} />
+          <span>{voiceTime(pos.d)}</span>
+        </div>
+      )}
+      <div className="vr-player-row">
+        <button type="button" onClick={onToggleSound} aria-label={soundOn ? "Sound off" : "Sound on"}>{soundOn ? <Volume2 size={20} /> : <VolumeX size={20} />}</button>
+        {pos.d > 0 && <button type="button" onClick={() => seek(pos.t - 10)} aria-label="Back 10 seconds"><RotateCcw size={20} /><small>10</small></button>}
+        <button type="button" className="vr-player-main" onClick={onTogglePlay} aria-label={paused ? "Play" : "Pause"}>{paused ? <Play size={26} fill="currentColor" /> : <Pause size={26} fill="currentColor" />}</button>
+        {pos.d > 0 && <button type="button" onClick={() => seek(pos.t + 10)} aria-label="Forward 10 seconds"><RotateCw size={20} /><small>10</small></button>}
+        <button type="button" onClick={onNext} disabled={!canNext} aria-label="Next"><SkipForward size={20} /></button>
+      </div>
+    </div>
+  );
 }
 
 // "Choose a room": every open interest room with how many people are talking in it.
@@ -1092,6 +1155,8 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
   const [roomSheetOpen, setRoomSheetOpen] = useState(false);
   const [micLocked, setMicLocked] = useState(false); // an admin stopped this visitor from talking
   const [ytQuiet, setYtQuiet] = useState(false);
+  const [userPaused, setUserPaused] = useState(false); // this viewer paused the media with the controls
+  const ytApiRef = useRef(null);
   // Listen without joining (hidden, hear-only)
   const listenRef = useRef(null);
   const listenHostRef = useRef(null);
@@ -1562,7 +1627,7 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
     setMediaFailed(false);
     setMediaId(mediaItems[(i + 1) % mediaItems.length].id);
   }, [mediaItems, currentMedia]);
-  useEffect(() => { setMediaFailed(false); }, [currentMedia && currentMedia.id]);
+  useEffect(() => { setMediaFailed(false); setUserPaused(false); }, [currentMedia && currentMedia.id]);
 
   // YouTube backgrounds go quiet while someone talks and come back a moment after it is quiet again.
   useEffect(() => {
@@ -1594,7 +1659,8 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
         try { el.volume = Math.min(1, Math.max(0, el.volume + Math.sign(diff) * 0.14)); } catch (e) { /* ignore */ }
       }, 35);
     };
-    if (!soundOn) { el.muted = true; return undefined; }
+    if (userPaused) { el.pause(); return undefined; }
+    if (!soundOn) { el.muted = true; const p0 = el.play && el.play(); if (p0 && p0.catch) p0.catch(() => {}); return undefined; }
     if (anySpeaking) { spokeRef.current = true; rampTo(0); }
     else if (spokeRef.current) {
       ramp.restore = setTimeout(() => { spokeRef.current = false; rampTo(VOICE_MEDIA_LEVEL); }, VOICE_DUCK_RESTORE_MS);
@@ -1602,7 +1668,7 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
     const p = el.play && el.play();
     if (p && p.catch) p.catch(() => {});
     return () => { clearTimeout(ramp.restore); };
-  }, [anySpeaking, soundOn, currentMedia && currentMedia.id, phase]);
+  }, [anySpeaking, soundOn, currentMedia && currentMedia.id, phase, userPaused]);
   useEffect(() => () => { clearInterval(rampRef.current.timer); clearTimeout(rampRef.current.restore); }, []);
 
   const selectedOpt = VOICE_DIAL_OPTIONS.find((o) => o.iso === effIso);
@@ -1685,7 +1751,7 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
         {currentMedia ? (
           currentMedia.kind === "youtube" ? (
             <VoiceYouTubeBg key={currentMedia.id} url={currentMedia.url} soundOn={soundOn} quiet={ytQuiet}
-              loop={mediaItems.length < 2} onEnded={nextMedia} onError={() => setMediaFailed(true)} />
+              loop={mediaItems.length < 2} onEnded={nextMedia} onError={() => setMediaFailed(true)} paused={userPaused} apiRef={ytApiRef} />
           ) : currentMedia.kind === "video" ? (
             <video key={currentMedia.id} ref={mediaRef} className="vr-media-video" src={currentMedia.url} autoPlay muted playsInline webkit-playsinline="true" preload="auto"
               controlsList="nodownload noplaybackrate noremoteplayback" disablePictureInPicture disableRemotePlayback draggable={false} onContextMenu={(e) => e.preventDefault()}
@@ -1766,6 +1832,13 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
         </span>
         {mediaItems.length > 1 && <button type="button" className="vr-chip" onClick={nextMedia}>{"\u23ED"} {t("next")}</button>}
       </div>
+
+      {clean && currentMedia && !mediaFailed && (
+        <VoiceMediaControls kind={currentMedia.kind} mediaRef={mediaRef} ytApiRef={ytApiRef} paused={userPaused}
+          onTogglePlay={() => setUserPaused((v) => !v)}
+          soundOn={soundOn} onToggleSound={() => { setSoundOn((v) => !v); listenRef.current?.startAudio().catch(() => {}); }}
+          canNext={mediaItems.length > 1} onNext={nextMedia} />
+      )}
 
       {/* Remote audio elements are attached here (kept in the DOM, visually hidden). */}
       <div ref={audioHostRef} className="voice-audio-host" aria-hidden="true"></div>
@@ -3511,6 +3584,20 @@ function HomeStylesInner() {
       .bottom-nav-eye .bottom-nav-icon { color: var(--text-dim); }
       .bottom-nav-eye.is-on { color: var(--text); font-weight: 700; }
       .bottom-nav-eye.is-on .bottom-nav-icon { color: #ffb938; background: rgba(255, 185, 56, 0.15); }
+      /* Media controls at the very bottom (only while the eye button hides everything else) */
+      .vr-player { position: absolute; left: 0; right: 0; bottom: 0; z-index: 9; display: flex; flex-direction: column; gap: 6px; padding: 26px 14px 12px; background: linear-gradient(to top, rgba(0, 0, 0, 0.82), rgba(0, 0, 0, 0.5) 60%, rgba(0, 0, 0, 0)); color: #fff; animation: vr-player-in 220ms ease both; }
+      @keyframes vr-player-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+      .vr-player-seek { display: flex; align-items: center; gap: 10px; font-size: 11.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
+      .vr-player-seek input { flex: 1 1 auto; min-width: 0; height: 4px; margin: 0; border-radius: 999px; -webkit-appearance: none; appearance: none; background: linear-gradient(to right, #ffb938 var(--vr-pct, 0%), rgba(255, 255, 255, 0.3) var(--vr-pct, 0%)); cursor: pointer; }
+      .vr-player-seek input::-webkit-slider-thumb { -webkit-appearance: none; width: 15px; height: 15px; border: 0; border-radius: 50%; background: #ffb938; box-shadow: 0 0 6px rgba(0, 0, 0, 0.5); }
+      .vr-player-seek input::-moz-range-thumb { width: 15px; height: 15px; border: 0; border-radius: 50%; background: #ffb938; }
+      .vr-player-row { display: flex; align-items: center; justify-content: center; gap: 14px; }
+      .vr-player-row button { position: relative; width: 42px; height: 42px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; color: #fff; background: rgba(255, 255, 255, 0.12); cursor: pointer; }
+      .vr-player-row button:active { transform: scale(0.94); }
+      .vr-player-row button:disabled { opacity: 0.35; cursor: default; }
+      .vr-player-row button small { position: absolute; font-size: 8.5px; font-weight: 800; line-height: 1; }
+      .vr-player-row .vr-player-main { width: 54px; height: 54px; color: #111; background: #fff; }
+      @media (prefers-reduced-motion: reduce) { .vr-player { animation: none; } }
       /* "connect now": classic Windows blue-screen look */
       .online-voice-page.vr-full .vr-join-dock .online-join-button.vr-meet-now { gap: 9px; border: 2px solid #c0c0c0; border-radius: 4px; color: #fff; background: #0000aa; box-shadow: 3px 3px 0 #000; font-family: "Lucida Console", "Courier New", ui-monospace, monospace; font-weight: 700; letter-spacing: 0.04em; text-shadow: none; }
       .online-voice-page.vr-full .vr-join-dock .online-join-button.vr-meet-now:hover { background: #0000c8; filter: none; box-shadow: 3px 3px 0 #000; }
