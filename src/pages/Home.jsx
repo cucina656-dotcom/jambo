@@ -30,10 +30,10 @@ const GWAMO_LANGS = [
 ];
 const GWAMO_TEXT = {
   en: {
-    tab_online: "Meeting", tab_friends: "Friends", close: "Close",
+    tab_online: "Online", tab_friends: "Friends", close: "Close",
     tagline: "Talk. Connect. Make friends.",
     menu_about: "About Gwamo", menu_help: "Help", menu_privacy: "Privacy policy", menu_language: "Language",
-    live: "LIVE CONVERSATION", opening_soon_caps: "OPENING SOON", opening_soon: "Opening soon",
+    live: "LIVE", opening_soon_caps: "OPENING SOON", opening_soon: "Opening soon",
     all_rooms: "All rooms", choose_room: "Choose a room",
     join_room: "Join {room}", welcome_back_room: "Welcome back \u00b7 {room}",
     join_now: "Join now", continue_as: "Continue as {name}", connecting: "Connecting\u2026",
@@ -57,8 +57,8 @@ const GWAMO_TEXT = {
     listen: "Listen", listening: "Listening", stop: "Stop", listen_hint: "Hear the room without joining.",
     listen_failed: "Could not start listening. Check your connection and try again.",
     online_now: ({ n }) => `${n} ${n === 1 ? "person" : "people"} on Gwamo right now`,
-    online_rooms: "in the Meeting", online_friends: "in Friends", online_you: "You are counted too.",
-    meeting: "Meeting", meet_now: "Meet now",
+    online_rooms: "online", online_friends: "in Friends", online_you: "You are counted too.",
+    meeting: "Online", meet_now: "Connect now",
   },
   rw: {
     tab_online: "Inama", tab_friends: "Inshuti", close: "Funga",
@@ -89,7 +89,7 @@ const GWAMO_TEXT = {
     listen_failed: "Ntibishobotse gutangira kumva. Reba interineti yawe wongere ugerageze.",
     online_now: ({ n }) => `Abantu ${n} bari kuri Gwamo ubu`,
     online_rooms: "mu Nama", online_friends: "mu Nshuti", online_you: "Nawe urabaruwe.",
-    meeting: "Inama", meet_now: "Connect",
+    meeting: "Inama", meet_now: "Connect now",
   },
 };
 const GwamoLangContext = createContext("en");
@@ -380,8 +380,7 @@ const VOICE_VISITOR_KEY = "gwamo-voice-visitor";
 // Shared music/video playlist (managed with the Romantic Stories PIN). Media is silenced while anyone speaks.
 const VOICE_MEDIA_LEVEL = 0.85;
 const VOICE_DUCK_RESTORE_MS = 1100;
-const VOICE_MEDIA_MAX_VIDEO = 100 * 1024 * 1024;
-const VOICE_MEDIA_MAX_AUDIO = 20 * 1024 * 1024;
+const VOICE_UPLOAD_PIECE = 20 * 1024 * 1024; // big files go up in 20 MB pieces, so any size works
 const VOICE_MAX_PHOTO_BYTES = 5 * 1024 * 1024;
 
 function voiceFlagFromIso(iso = "") {
@@ -706,34 +705,61 @@ function VoiceMediaAdmin({ items, roomSlug, roomLabel, onClose, onChanged }) {
     const isVideo = f.type.startsWith("video/");
     const isAudio = f.type.startsWith("audio/") || /\.(mp3|m4a|aac|ogg|wav)$/i.test(f.name);
     if (!isVideo && !isAudio) { setErr("Choose a video (MP4, WebM, MOV) or a music file (MP3, M4A, AAC, OGG, WAV)."); setFile(null); return; }
-    if (isVideo && f.size > VOICE_MEDIA_MAX_VIDEO) { setErr("Video must be 100 MB or smaller."); setFile(null); return; }
-    if (!isVideo && f.size > VOICE_MEDIA_MAX_AUDIO) { setErr("Music must be 20 MB or smaller."); setFile(null); return; }
     setFile(f);
     if (!name) setName(f.name.replace(/\.[^.]+$/, "").slice(0, 80));
   };
 
-  const upload = () => {
-    if (!file) { setErr("Choose a video or music file first."); return; }
-    setBusy(true); setErr(""); setPct(0);
-    const form = new FormData();
-    form.append("file", file);
-    form.append("name", name.trim());
-    form.append("room", roomSlug || "general");
+  // Sends one piece and reports its progress; tries again up to 3 times if the network drops.
+  const sendPiece = (query, blob, onBytes) => new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open("POST", `${API_URL}/api/voice/media`);
+    xhr.open("POST", `${API_URL}/api/voice/media/upload/part?${query}`);
     xhr.setRequestHeader("X-Admin-Pin", pin.trim());
-    xhr.upload.onprogress = (ev) => { if (ev.lengthComputable) setPct(Math.round((ev.loaded / ev.total) * 100)); };
-    xhr.onerror = () => { setBusy(false); setErr("Upload failed. Check your connection and try again."); };
+    xhr.upload.onprogress = (ev) => { if (ev.lengthComputable) onBytes(ev.loaded); };
+    xhr.onerror = () => reject(new Error("network"));
     xhr.onload = () => {
       let data = {};
       try { data = JSON.parse(xhr.responseText); } catch (e) { /* ignore */ }
-      setBusy(false);
-      if (xhr.status >= 200 && xhr.status < 300 && data.success) {
-        setFile(null); setName(""); setPct(0);
-        onChanged(data.item?.id);
-      } else setErr(data.error || data.message || `Upload failed (${xhr.status}).`);
+      if (xhr.status >= 200 && xhr.status < 300 && data.success) resolve(data);
+      else reject(new Error(data.error || data.message || `Upload failed (${xhr.status}).`));
     };
-    xhr.send(form);
+    xhr.send(blob);
+  });
+
+  const upload = async () => {
+    if (!file) { setErr("Choose a video or music file first."); return; }
+    setBusy(true); setErr(""); setPct(0);
+    let started = null;
+    try {
+      started = await call("/api/voice/media/upload/start", { filename: file.name, type: file.type, room: roomSlug || "general" }, true);
+      const total = file.size;
+      const count = Math.max(1, Math.ceil(total / VOICE_UPLOAD_PIECE));
+      const parts = [];
+      let done = 0;
+      for (let i = 0; i < count; i++) {
+        const blob = file.slice(i * VOICE_UPLOAD_PIECE, Math.min(total, (i + 1) * VOICE_UPLOAD_PIECE));
+        const query = `key=${encodeURIComponent(started.key)}&upload_id=${encodeURIComponent(started.upload_id)}&part=${i + 1}`;
+        let result = null;
+        for (let attempt = 1; attempt <= 3 && !result; attempt++) {
+          try {
+            result = await sendPiece(query, blob, (loaded) => setPct(Math.min(99, Math.round(((done + loaded) / total) * 100))));
+          } catch (ex) {
+            if (attempt === 3) throw new Error(ex.message === "network" ? "Upload failed. Check your connection and try again." : ex.message);
+            await new Promise((r) => setTimeout(r, 1500 * attempt));
+          }
+        }
+        parts.push({ part: result.part, etag: result.etag });
+        done += blob.size;
+        setPct(Math.min(99, Math.round((done / total) * 100)));
+      }
+      const data = await call("/api/voice/media/upload/complete", { key: started.key, upload_id: started.upload_id, parts, kind: started.kind, name: name.trim(), room: roomSlug || "general" }, true);
+      setFile(null); setName(""); setPct(0);
+      onChanged(data.item?.id);
+    } catch (ex) {
+      if (started?.key) call("/api/voice/media/upload/complete", { key: started.key, upload_id: started.upload_id, parts: [{ part: 1, etag: "x" }], abort: true }, true).catch(() => {});
+      setErr(ex.message || "Upload failed. Check your connection and try again.");
+    } finally {
+      setBusy(false);
+    }
   };
 
   const addLink = async () => {
@@ -1544,9 +1570,9 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone }) {
   const entrySheet = (
     <VoicePortal>
       <div className={`voice-sheet-backdrop${sheetVp && sheetVp.height < 430 ? " is-compact" : ""}`} style={sheetVp} onFocus={sheetFocusIn} onMouseDown={(e) => { if (e.target === e.currentTarget && phase !== "connecting") setAskOpen(false); }}>
-        <div className="voice-entry voice-sheet" role="dialog" aria-modal="true" aria-label={t("join_room", { room: t("meeting") })}>
+        <div className="voice-entry voice-sheet" role="dialog" aria-modal="true" aria-label={t("meet_now")}>
           <div className="voice-sheet-head">
-            <h2>{showWelcomeBack ? t("welcome_back_room", { room: t("meeting") }) : t("join_room", { room: t("meeting") })}</h2>
+            <h2>{showWelcomeBack ? t("welcome_back_room", { room: t("meeting") }) : t("meet_now")}</h2>
             <button type="button" className="voice-sheet-close" aria-label="Close" onClick={() => setAskOpen(false)} disabled={phase === "connecting"}>{"\u2715"}</button>
           </div>
           <div className="voice-sheet-body">
@@ -1711,7 +1737,7 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone }) {
         <div className="voice-controls vr-join-dock">
           {formError && !askOpen && <div className="voice-banner is-bad" role="alert">{formError}</div>}
           <button type="button" className="online-join-button vr-meet-now" onClick={() => { setFormError(""); setAskOpen(true); }} disabled={!configured || phase === "connecting"}>
-            {!configured ? t("opening_soon") : phase === "connecting" ? t("connecting") : <><Users size={18} strokeWidth={2.4} aria-hidden="true" /><span>{t("meet_now")}</span></>}
+            {!configured ? t("opening_soon") : phase === "connecting" ? t("connecting") : <><Users size={15} strokeWidth={2.4} aria-hidden="true" /><span>{t("meet_now")}</span></>}
           </button>
           <small className="voice-mic-note">{hasSaved ? t("welcome_back_user", { name: username }) : t("quick_join")}</small>
         </div>
@@ -3429,6 +3455,8 @@ function HomeStylesInner() {
       /* "connect now": classic Windows blue-screen look */
       .online-voice-page.vr-full .vr-join-dock .online-join-button.vr-meet-now { gap: 9px; border: 2px solid #c0c0c0; border-radius: 4px; color: #fff; background: #0000aa; box-shadow: 3px 3px 0 #000; font-family: "Lucida Console", "Courier New", ui-monospace, monospace; font-weight: 700; letter-spacing: 0.04em; text-shadow: none; }
       .online-voice-page.vr-full .vr-join-dock .online-join-button.vr-meet-now:hover { background: #0000c8; filter: none; box-shadow: 3px 3px 0 #000; }
+      .online-voice-page.vr-full .vr-join-dock .online-join-button.vr-meet-now { min-height: 34px; padding: 0 14px; gap: 7px; font-size: 12.5px; border-width: 1.5px; box-shadow: 2px 2px 0 #000; }
+      .online-voice-page.vr-full .vr-join-dock .online-join-button.vr-meet-now:hover { box-shadow: 2px 2px 0 #000; }
       .online-voice-page.vr-full .vr-join-dock .online-join-button.vr-meet-now:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 #000; }
       .online-voice-page.vr-full .vr-join-dock .online-join-button.vr-meet-now svg { flex: 0 0 auto; }
 
