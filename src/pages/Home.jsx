@@ -11,7 +11,7 @@ import {
   useState,
   memo,
 } from "react";
-import { X, Menu, Info, HelpCircle, ShieldCheck, Music, Users, Eye, EyeOff, Play, Pause, RotateCcw, RotateCw, SkipForward, Volume2, VolumeX } from "lucide-react";
+import { X, Menu, Info, HelpCircle, ShieldCheck, Music, Users, Eye, EyeOff, Play, Pause, RotateCcw, RotateCw, SkipForward } from "lucide-react";
 import countries from "world-countries";
 
 const API_URL = "https://kitchenbrain.cucina656.workers.dev";
@@ -956,7 +956,7 @@ function voiceTime(sec) {
   const h = Math.floor(n / 3600), m = Math.floor((n % 3600) / 60), s = n % 60;
   return h ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}` : `${m}:${String(s).padStart(2, "0")}`;
 }
-function VoiceMediaControls({ kind, mediaRef, ytApiRef, paused, onTogglePlay, soundOn, onToggleSound, canNext, onNext }) {
+function VoiceMediaControls({ kind, mediaRef, ytApiRef, paused, onTogglePlay, canNext, onNext, visible = true, onHide, onTouch }) {
   const [pos, setPos] = useState({ t: 0, d: 0 });
   const [drag, setDrag] = useState(null);
   const read = useCallback(() => {
@@ -988,7 +988,7 @@ function VoiceMediaControls({ kind, mediaRef, ytApiRef, paused, onTogglePlay, so
   const shown = drag ?? pos.t;
   const pct = pos.d ? Math.min(100, (shown / pos.d) * 100) : 0;
   return (
-    <div className="vr-player" role="group" aria-label="Media controls">
+    <div className={`vr-player${visible ? "" : " is-hidden"}`} role="group" aria-label="Media controls" aria-hidden={!visible} onPointerDown={onTouch}>
       {pos.d > 0 && (
         <div className="vr-player-seek">
           <span>{voiceTime(shown)}</span>
@@ -1000,7 +1000,7 @@ function VoiceMediaControls({ kind, mediaRef, ytApiRef, paused, onTogglePlay, so
         </div>
       )}
       <div className="vr-player-row">
-        <button type="button" onClick={onToggleSound} aria-label={soundOn ? "Sound off" : "Sound on"}>{soundOn ? <Volume2 size={20} /> : <VolumeX size={20} />}</button>
+        <button type="button" onClick={onHide} aria-label="Hide controls"><EyeOff size={20} /></button>
         {pos.d > 0 && <button type="button" onClick={() => seek(pos.t - 10)} aria-label="Back 10 seconds"><RotateCcw size={20} /><small>10</small></button>}
         <button type="button" className="vr-player-main" onClick={onTogglePlay} aria-label={paused ? "Play" : "Pause"}>{paused ? <Play size={26} fill="currentColor" /> : <Pause size={26} fill="currentColor" />}</button>
         {pos.d > 0 && <button type="button" onClick={() => seek(pos.t + 10)} aria-label="Forward 10 seconds"><RotateCw size={20} /><small>10</small></button>}
@@ -1157,6 +1157,14 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
   const [ytQuiet, setYtQuiet] = useState(false);
   const [userPaused, setUserPaused] = useState(false); // this viewer paused the media with the controls
   const ytApiRef = useRef(null);
+  const [ctlShown, setCtlShown] = useState(true); // media controls: hide after a few seconds, tap the video to bring them back
+  const [ctlPoke, setCtlPoke] = useState(0);
+  useEffect(() => { if (clean) setCtlShown(true); }, [clean]);
+  useEffect(() => {
+    if (!clean || !ctlShown || userPaused) return undefined;
+    const timer = setTimeout(() => setCtlShown(false), 4000);
+    return () => clearTimeout(timer);
+  }, [clean, ctlShown, ctlPoke, userPaused]);
   // Listen without joining (hidden, hear-only)
   const listenRef = useRef(null);
   const listenHostRef = useRef(null);
@@ -1834,10 +1842,17 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
       </div>
 
       {clean && currentMedia && !mediaFailed && (
-        <VoiceMediaControls kind={currentMedia.kind} mediaRef={mediaRef} ytApiRef={ytApiRef} paused={userPaused}
-          onTogglePlay={() => setUserPaused((v) => !v)}
-          soundOn={soundOn} onToggleSound={() => { setSoundOn((v) => !v); listenRef.current?.startAudio().catch(() => {}); }}
-          canNext={mediaItems.length > 1} onNext={nextMedia} />
+        <>
+          <div className="vr-tap-zone" aria-hidden="true" onClick={() => { setCtlShown(true); setCtlPoke((n) => n + 1); }} />
+          <VoiceMediaControls kind={currentMedia.kind} mediaRef={mediaRef} ytApiRef={ytApiRef} paused={userPaused}
+            onTogglePlay={() => {
+              // Pressing play also turns the sound on (the "Tap for sound" button is hidden here).
+              if (!soundOn) { setSoundOn(true); listenRef.current?.startAudio().catch(() => {}); }
+              setUserPaused((v) => !v);
+            }}
+            canNext={mediaItems.length > 1} onNext={nextMedia}
+            visible={ctlShown} onHide={() => setCtlShown(false)} onTouch={() => setCtlPoke((n) => n + 1)} />
+        </>
       )}
 
       {/* Remote audio elements are attached here (kept in the DOM, visually hidden). */}
@@ -3597,6 +3612,9 @@ function HomeStylesInner() {
       .vr-player-row button:disabled { opacity: 0.35; cursor: default; }
       .vr-player-row button small { position: absolute; font-size: 8.5px; font-weight: 800; line-height: 1; }
       .vr-player-row .vr-player-main { width: 54px; height: 54px; color: #111; background: #fff; }
+      .vr-player { transition: opacity 260ms ease, transform 260ms ease, visibility 260ms ease; }
+      .vr-player.is-hidden { opacity: 0; visibility: hidden; transform: translateY(12px); pointer-events: none; }
+      .vr-tap-zone { position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 8; background: transparent; cursor: pointer; -webkit-tap-highlight-color: transparent; }
       @media (prefers-reduced-motion: reduce) { .vr-player { animation: none; } }
       /* "connect now": classic Windows blue-screen look */
       .online-voice-page.vr-full .vr-join-dock .online-join-button.vr-meet-now { gap: 9px; border: 2px solid #c0c0c0; border-radius: 4px; color: #fff; background: #0000aa; box-shadow: 3px 3px 0 #000; font-family: "Lucida Console", "Courier New", ui-monospace, monospace; font-weight: 700; letter-spacing: 0.04em; text-shadow: none; }
