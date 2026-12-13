@@ -11,7 +11,7 @@ import {
   useState,
   memo,
 } from "react";
-import { X, Menu, Info, HelpCircle, ShieldCheck, Music, Users } from "lucide-react";
+import { X, Menu, Info, HelpCircle, ShieldCheck, Music, Users, Eye, EyeOff } from "lucide-react";
 import countries from "world-countries";
 
 const API_URL = "https://kitchenbrain.cucina656.workers.dev";
@@ -30,7 +30,7 @@ const GWAMO_LANGS = [
 ];
 const GWAMO_TEXT = {
   en: {
-    tab_online: "Online", tab_friends: "Friends", close: "Close",
+    tab_online: "Online", tab_friends: "Friends", close: "Close", view_hide: "Hide", view_show: "Show",
     tagline: "Talk. Connect. Make friends.",
     menu_about: "About Gwamo", menu_help: "Help", menu_privacy: "Privacy policy", menu_language: "Language",
     live: "LIVE", opening_soon_caps: "OPENING SOON", opening_soon: "Opening soon",
@@ -61,7 +61,7 @@ const GWAMO_TEXT = {
     meeting: "Online", meet_now: "Connect now",
   },
   rw: {
-    tab_online: "Inama", tab_friends: "Inshuti", close: "Funga",
+    tab_online: "Inama", tab_friends: "Inshuti", close: "Funga", view_hide: "Hisha", view_show: "Erekana",
     tagline: "Ganira. Menyana. Gira inshuti.",
     menu_about: "Ibyerekeye Gwamo", menu_help: "Ubufasha", menu_privacy: "Ibanga ry'amakuru", menu_language: "Ururimi",
     live: "IKIGANIRO KIRI KUBA", opening_soon_caps: "BIRAZA VUBA", opening_soon: "Biraza vuba",
@@ -188,6 +188,7 @@ function Home() {
   });
   const [showInfoModal, setShowInfoModal] = useState(null);
   const [mediaAsk, setMediaAsk] = useState(false); // "Add media" chosen in the menu
+  const [cleanView, setCleanView] = useState(false); // eye button: show only the media (LIVE and Online stay)
   const [lang, setLang] = useState(gwamoStartLang);
   const chooseLang = useCallback((code) => {
     setLang(code);
@@ -207,13 +208,30 @@ function Home() {
     <div className={`home-page${activeCategory === "social-life" ? " is-social-life-mode" : ""}`}>
       <GwamoTopBar onOpenInfo={setShowInfoModal} lang={lang} onLang={chooseLang} page={activeCategory === "online" ? "room" : "friends"}
         onAddMedia={() => { if (activeCategory !== "online") openTab("online"); setMediaAsk(true); }} />
-      {activeCategory === "online" ? <OnlineVoiceLanding mediaAsk={mediaAsk} onMediaAskDone={() => setMediaAsk(false)} /> : <SocialLifeLanding lang={lang} />}
+      {activeCategory === "online" ? <OnlineVoiceLanding mediaAsk={mediaAsk} onMediaAskDone={() => setMediaAsk(false)} clean={cleanView} /> : <SocialLifeLanding lang={lang} />}
       {showInfoModal && <InfoModal topic={showInfoModal} onClose={() => setShowInfoModal(null)} />}
       <nav className="bottom-nav" aria-label="Primary">
         <div className="bottom-nav-scroll">
-          {CATEGORY_TABS.map((tab) => {
+          {CATEGORY_TABS.map((tab, index) => {
             const isActive = activeCategory === tab.key;
-            return (
+            const eye = index === 1 ? (
+              <button
+                type="button"
+                key="eye"
+                className={`bottom-nav-item bottom-nav-eye${cleanView && activeCategory === "online" ? " is-on" : ""}`}
+                aria-pressed={cleanView && activeCategory === "online"}
+                onClick={() => {
+                  if (activeCategory !== "online") { openTab("online"); setCleanView(true); return; }
+                  setCleanView((value) => !value);
+                }}
+              >
+                <span className="bottom-nav-icon" aria-hidden="true">
+                  {cleanView && activeCategory === "online" ? <EyeOff size={21} strokeWidth={2.2} /> : <Eye size={21} strokeWidth={2.2} />}
+                </span>
+                <span>{cleanView && activeCategory === "online" ? tabText.view_show : tabText.view_hide}</span>
+              </button>
+            ) : null;
+            return [eye, (
               <button
                 type="button"
                 key={tab.key}
@@ -224,7 +242,7 @@ function Home() {
                 <span className="bottom-nav-icon" aria-hidden="true">{tab.emoji}</span>
                 <span>{tab.key === "online" ? tabText.tab_online : tab.key === "social-life" ? tabText.tab_friends : tab.label}</span>
               </button>
-            );
+            )];
           })}
         </div>
       </nav>
@@ -353,6 +371,13 @@ const GwamoTopBar = memo(function GwamoTopBar({ onOpenInfo, lang, onLang, page, 
 });
 
 const VOICE_PROFILE_KEY = "gwamo-voice-profile";
+// While this browser is talking in the room (any tab), other Gwamo tabs of this browser stay silent,
+// so nobody hears their own voice played back by a second tab.
+const VOICE_LIVE_TAB_KEY = "gwamo-voice-live-at";
+const VOICE_LIVE_TAB_FRESH_MS = 12000;
+function voiceOtherTabLive() {
+  try { return Date.now() - Number(localStorage.getItem(VOICE_LIVE_TAB_KEY) || 0) < VOICE_LIVE_TAB_FRESH_MS; } catch (e) { return false; }
+}
 const VOICE_ROOM_KEY = "gwamo-voice-room";
 const VOICE_FALLBACK_ROOM = { slug: "general", name: "Love", emoji: "\u2764\uFE0F", count: 0, sort_order: 0 };
 // Room names are saved in English; in Kinyarwanda these known names are shown translated.
@@ -1024,7 +1049,7 @@ function VoiceTicker({ items }) {
   );
 }
 
-function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone }) {
+function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false }) {
   const roomLang = useContext(GwamoLangContext);
   const t = useT();
   const saved = useMemo(() => voiceReadJson(VOICE_PROFILE_KEY), []);
@@ -1208,11 +1233,16 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone }) {
         setListenPeople(voiceSnapshot(room, null).filter((p) => !p.isLocal));
       };
       room
-        .on(RoomEvent.TrackSubscribed, (track) => {
+        .on(RoomEvent.TrackSubscribed, (track, publication, participant) => {
           if (track.kind !== Track.Kind.Audio || listenRef.current !== room) return;
-          const el = track.attach();
-          if (listenHostRef.current) listenHostRef.current.appendChild(el);
           syncPeople();
+          if (roomRef.current) return; // joined in this tab: the hear-only line must never play anything
+          // The same person talking from another phone/computer: don't play their own voice back to them.
+          const mine = String(voiceReadJson(VOICE_PROFILE_KEY)?.username || "").trim().toLowerCase();
+          if (mine && String(participant?.name || "").trim().toLowerCase() === mine) return;
+          const el = track.attach();
+          el.muted = voiceOtherTabLive();
+          if (listenHostRef.current) listenHostRef.current.appendChild(el);
         })
         .on(RoomEvent.TrackUnsubscribed, (track) => { track.detach().forEach((el) => el.remove()); syncPeople(); })
         .on(RoomEvent.ActiveSpeakersChanged, (speakers) => { if (listenRef.current === room) { setListenSpeaking(speakers.length > 0); syncPeople(); } })
@@ -1227,7 +1257,7 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone }) {
         });
       listenRef.current = room;
       await room.connect(data.url, data.token, { autoSubscribe: true });
-      if (gen !== listenGenRef.current) { try { room.removeAllListeners(); room.disconnect(); } catch (e) { /* ignore */ } return; }
+      if (gen !== listenGenRef.current || roomRef.current) { try { room.removeAllListeners(); room.disconnect(); } catch (e) { /* ignore */ } return; }
       await room.startAudio().catch(() => {});
       setListenBlocked(!room.canPlaybackAudio);
       setListening(true);
@@ -1249,6 +1279,27 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone }) {
     startListening();
     return () => stopListening();
   }, [phase, roomSlug, roomsConfigured, startListening, stopListening]);
+
+  // This tab is in the room: tell the other tabs of this browser (they go silent).
+  useEffect(() => {
+    if (phase !== "live") return undefined;
+    const beat = () => { try { localStorage.setItem(VOICE_LIVE_TAB_KEY, String(Date.now())); } catch (e) { /* private mode */ } };
+    beat();
+    const timer = setInterval(beat, 4000);
+    return () => { clearInterval(timer); try { localStorage.removeItem(VOICE_LIVE_TAB_KEY); } catch (e) { /* ignore */ } };
+  }, [phase]);
+  // A listening tab mutes itself while another tab of this browser is talking in the room.
+  useEffect(() => {
+    if (!listening) return undefined;
+    const apply = () => {
+      const quiet = voiceOtherTabLive();
+      listenHostRef.current?.querySelectorAll("audio").forEach((el) => { el.muted = quiet; });
+    };
+    apply();
+    const timer = setInterval(apply, 2000);
+    window.addEventListener("storage", apply);
+    return () => { clearInterval(timer); window.removeEventListener("storage", apply); };
+  }, [listening]);
 
   // Browsers only play sound after the visitor touches the page once: the first touch anywhere turns the talk on.
   useEffect(() => {
@@ -1629,7 +1680,7 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone }) {
   );
 
   return (
-    <section className="online-voice-page vr-full">
+    <section className={`online-voice-page vr-full${clean ? " is-clean" : ""}`}>
       <div className="vr-bg" onContextMenu={(e) => e.preventDefault()}>
         {currentMedia ? (
           currentMedia.kind === "youtube" ? (
@@ -3452,6 +3503,14 @@ function HomeStylesInner() {
       .online-voice-page.vr-full .vr-join-dock { align-items: center; gap: 4px; padding: 6px 14px 10px; }
       .online-voice-page.vr-full .vr-join-dock .online-join-button { width: auto; max-width: 280px; min-height: 40px; padding: 0 22px; font-size: 14px; box-shadow: 0 6px 18px rgba(16, 185, 129, 0.3); }
       .online-voice-page.vr-full .vr-join-dock .voice-mic-note { font-size: 11.5px; }
+      /* Eye button: hide everything over the media except LIVE and Online */
+      .online-voice-page.vr-full .vr-shade, .online-voice-page.vr-full .vr-field, .online-voice-page.vr-full .vr-notices,
+      .online-voice-page.vr-full .vr-sound-row, .online-voice-page.vr-full .vr-media-bar, .online-voice-page.vr-full .voice-controls { transition: opacity 220ms ease, visibility 220ms ease; }
+      .online-voice-page.vr-full.is-clean .vr-shade, .online-voice-page.vr-full.is-clean .vr-field, .online-voice-page.vr-full.is-clean .vr-notices,
+      .online-voice-page.vr-full.is-clean .vr-sound-row, .online-voice-page.vr-full.is-clean .vr-media-bar, .online-voice-page.vr-full.is-clean .voice-controls { opacity: 0; visibility: hidden; pointer-events: none; }
+      .bottom-nav-eye .bottom-nav-icon { color: var(--text-dim); }
+      .bottom-nav-eye.is-on { color: var(--text); font-weight: 700; }
+      .bottom-nav-eye.is-on .bottom-nav-icon { color: #ffb938; background: rgba(255, 185, 56, 0.15); }
       /* "connect now": classic Windows blue-screen look */
       .online-voice-page.vr-full .vr-join-dock .online-join-button.vr-meet-now { gap: 9px; border: 2px solid #c0c0c0; border-radius: 4px; color: #fff; background: #0000aa; box-shadow: 3px 3px 0 #000; font-family: "Lucida Console", "Courier New", ui-monospace, monospace; font-weight: 700; letter-spacing: 0.04em; text-shadow: none; }
       .online-voice-page.vr-full .vr-join-dock .online-join-button.vr-meet-now:hover { background: #0000c8; filter: none; box-shadow: 3px 3px 0 #000; }
