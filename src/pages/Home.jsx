@@ -89,7 +89,7 @@ const GWAMO_TEXT = {
     listen_failed: "Ntibishobotse gutangira kumva. Reba interineti yawe wongere ugerageze.",
     online_now: ({ n }) => `Abantu ${n} bari kuri Gwamo ubu`,
     online_rooms: "mu Nama", online_friends: "mu Nshuti", online_you: "Nawe urabaruwe.",
-    meeting: "Inama", meet_now: "Hura ubu",
+    meeting: "Inama", meet_now: "Connect",
   },
 };
 const GwamoLangContext = createContext("en");
@@ -3426,7 +3426,7 @@ function HomeStylesInner() {
       .online-voice-page.vr-full .vr-join-dock { align-items: center; gap: 4px; padding: 6px 14px 10px; }
       .online-voice-page.vr-full .vr-join-dock .online-join-button { width: auto; max-width: 280px; min-height: 40px; padding: 0 22px; font-size: 14px; box-shadow: 0 6px 18px rgba(16, 185, 129, 0.3); }
       .online-voice-page.vr-full .vr-join-dock .voice-mic-note { font-size: 11.5px; }
-      /* "Meet now": classic Windows blue-screen look */
+      /* "connect now": classic Windows blue-screen look */
       .online-voice-page.vr-full .vr-join-dock .online-join-button.vr-meet-now { gap: 9px; border: 2px solid #c0c0c0; border-radius: 4px; color: #fff; background: #0000aa; box-shadow: 3px 3px 0 #000; font-family: "Lucida Console", "Courier New", ui-monospace, monospace; font-weight: 700; letter-spacing: 0.04em; text-shadow: none; }
       .online-voice-page.vr-full .vr-join-dock .online-join-button.vr-meet-now:hover { background: #0000c8; filter: none; box-shadow: 3px 3px 0 #000; }
       .online-voice-page.vr-full .vr-join-dock .online-join-button.vr-meet-now:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 #000; }
