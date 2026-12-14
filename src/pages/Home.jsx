@@ -239,8 +239,14 @@ function Home() {
                 onClick={() => openTab(tab.key)}
                 aria-current={isActive ? "page" : undefined}
               >
-                <span className="bottom-nav-icon" aria-hidden="true">{tab.emoji}</span>
-                <span>{tab.key === "online" ? tabText.tab_online : tab.key === "social-life" ? tabText.tab_friends : tab.label}</span>
+                {tab.key === "online" ? (
+                  <span className="bottom-nav-icon bottom-nav-tv">TV</span>
+                ) : (
+                  <>
+                    <span className="bottom-nav-icon" aria-hidden="true">{tab.emoji}</span>
+                    <span>{tab.key === "social-life" ? tabText.tab_friends : tab.label}</span>
+                  </>
+                )}
               </button>
             )];
           })}
@@ -3597,6 +3603,8 @@ function HomeStylesInner() {
       .online-voice-page.vr-full.is-clean .vr-shade, .online-voice-page.vr-full.is-clean .vr-field, .online-voice-page.vr-full.is-clean .vr-notices,
       .online-voice-page.vr-full.is-clean .vr-sound-row, .online-voice-page.vr-full.is-clean .vr-media-bar, .online-voice-page.vr-full.is-clean .voice-controls { opacity: 0; visibility: hidden; pointer-events: none; }
       .bottom-nav-eye .bottom-nav-icon { color: var(--text-dim); }
+      /* The first tab is just the word "TV" */
+      .bottom-nav-item .bottom-nav-tv { width: 60px; height: 44px; font-family: var(--font-display); font-size: 21px; font-weight: 800; letter-spacing: 0.02em; line-height: 1; }
       .bottom-nav-eye.is-on { color: var(--text); font-weight: 700; }
       .bottom-nav-eye.is-on .bottom-nav-icon { color: #ffb938; background: rgba(255, 185, 56, 0.15); }
       /* Media controls at the very bottom (only while the eye button hides everything else) */
