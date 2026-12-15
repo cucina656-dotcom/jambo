@@ -11,7 +11,7 @@ import {
   useState,
   memo,
 } from "react";
-import { X, Menu, Info, HelpCircle, ShieldCheck, Music, Users, Eye, EyeOff, Play, Pause, RotateCcw, RotateCw, SkipForward } from "lucide-react";
+import { X, Menu, Info, HelpCircle, ShieldCheck, Music, Users, Eye, EyeOff, Play, Pause, RotateCcw, RotateCw, SkipForward, Video, VideoOff } from "lucide-react";
 import countries from "world-countries";
 
 const API_URL = "https://kitchenbrain.cucina656.workers.dev";
@@ -31,6 +31,7 @@ const GWAMO_LANGS = [
 const GWAMO_TEXT = {
   en: {
     tab_online: "Online", tab_friends: "Friends", close: "Close", view_hide: "Hide", view_show: "Show",
+    camera: "Camera", camera_on: "Camera on", camera_opening: "Opening\u2026", litho: "Litho",
     tagline: "Talk. Connect. Make friends.",
     menu_about: "About Gwamo", menu_help: "Help", menu_privacy: "Privacy policy", menu_language: "Language",
     live: "LIVE", opening_soon_caps: "OPENING SOON", opening_soon: "Opening soon",
@@ -62,6 +63,7 @@ const GWAMO_TEXT = {
   },
   rw: {
     tab_online: "Inama", tab_friends: "Inshuti", close: "Funga", view_hide: "Hisha", view_show: "Erekana",
+    camera: "Kamera", camera_on: "Kamera iriho", camera_opening: "Irafunguka\u2026", litho: "Litho",
     tagline: "Ganira. Menyana. Gira inshuti.",
     menu_about: "Ibyerekeye Gwamo", menu_help: "Ubufasha", menu_privacy: "Ibanga ry'amakuru", menu_language: "Ururimi",
     live: "IKIGANIRO KIRI KUBA", opening_soon_caps: "BIRAZA VUBA", opening_soon: "Biraza vuba",
@@ -240,7 +242,7 @@ function Home() {
                 aria-current={isActive ? "page" : undefined}
               >
                 {tab.key === "online" ? (
-                  <span className="bottom-nav-icon bottom-nav-tv">TV</span>
+                  <span className="bottom-nav-icon bottom-nav-tv">Intel</span>
                 ) : (
                   <>
                     <span className="bottom-nav-icon" aria-hidden="true">{tab.emoji}</span>
@@ -521,6 +523,150 @@ function voiceParseMeta(raw) {
   try { const m = JSON.parse(raw || "{}"); return m && typeof m === "object" ? m : {}; } catch (e) { return {}; }
 }
 
+// The live camera picture of a person, if their camera is on.
+function voiceCameraTrack(p) {
+  try {
+    const pubs = p.videoTrackPublications ? Array.from(p.videoTrackPublications.values()) : [];
+    const pub = pubs.find((x) => x.source === "camera" && x.track && !x.isMuted);
+    return pub ? pub.track : null;
+  } catch (e) { return null; }
+}
+
+// ---- Litho: the Intel camera light filter ----
+// Lights up a dark picture evenly: every colour is raised by the same amount, so each person's skin tone
+// stays exactly their own, only clearer. A touch of contrast and colour adds sharpness. It runs on a small
+// square canvas at 15 frames a second so low-memory phones can keep up.
+const LITHO_SIZE = 360;
+function voiceCameraMessage(err) {
+  const name = err?.name || "";
+  if (name === "NotAllowedError" || name === "SecurityError") return "Camera access is blocked. Allow the camera for this site in your browser settings, then tap the camera again.";
+  if (name === "NotFoundError" || name === "OverconstrainedError") return "No camera was found on this device.";
+  if (name === "NotReadableError") return "Your camera is being used by another app. Close it and try again.";
+  return "The camera could not be started.";
+}
+async function voiceOpenCamera(lithoRef) {
+  if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error("No camera"), { name: "NotFoundError" });
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: false,
+    video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 15, max: 20 } }
+  });
+  const video = document.createElement("video");
+  video.muted = true;
+  video.playsInline = true;
+  video.setAttribute("playsinline", "");
+  video.srcObject = stream;
+  await video.play().catch(() => {});
+  const canvas = document.createElement("canvas");
+  canvas.width = LITHO_SIZE;
+  canvas.height = LITHO_SIZE;
+  const ctx = canvas.getContext("2d", { alpha: false });
+  const probe = document.createElement("canvas");
+  probe.width = 24;
+  probe.height = 24;
+  const pctx = probe.getContext("2d", { willReadFrequently: true });
+  const canFilter = ctx && "filter" in ctx;
+  let gain = 1;
+  let frame = 0;
+  let timer = null;
+  let stopped = false;
+  const draw = () => {
+    if (stopped) return;
+    const vw = video.videoWidth, vh = video.videoHeight;
+    if (vw && vh) {
+      const side = Math.min(vw, vh);
+      const sx = (vw - side) / 2, sy = (vh - side) / 2;
+      if (lithoRef.current && frame % 15 === 0) {
+        try {
+          pctx.drawImage(video, sx, sy, side, side, 0, 0, 24, 24);
+          const d = pctx.getImageData(0, 0, 24, 24).data;
+          let sum = 0;
+          for (let i = 0; i < d.length; i += 4) sum += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+          const mean = sum / (d.length / 4) / 255;
+          const want = Math.min(1.7, Math.max(1, 0.5 / Math.max(0.05, mean)));
+          gain += (want - gain) * 0.35;
+        } catch (e) { /* keep last light level */ }
+      }
+      if (canFilter) ctx.filter = lithoRef.current ? `brightness(${gain.toFixed(3)}) contrast(1.07) saturate(1.06)` : "none";
+      ctx.drawImage(video, sx, sy, side, side, 0, 0, LITHO_SIZE, LITHO_SIZE);
+      frame += 1;
+    }
+    timer = setTimeout(draw, 66);
+  };
+  draw();
+  const track = canvas.captureStream(15).getVideoTracks()[0];
+  return {
+    track,
+    stop() {
+      stopped = true;
+      clearTimeout(timer);
+      try { track.stop(); } catch (e) { /* ignore */ }
+      stream.getTracks().forEach((t) => { try { t.stop(); } catch (e) { /* ignore */ } });
+      video.srcObject = null;
+    }
+  };
+}
+
+// Profile photo clean-up before upload: evens out the light (same lift for every colour, so the skin tone
+// is kept), adds a little contrast and sharpens the details. Falls back to the original photo on any problem.
+async function voiceCleanPhoto(file) {
+  if (!file || file.type === "image/gif") return file;
+  try {
+    const url = URL.createObjectURL(file);
+    const img = await new Promise((resolve, reject) => { const im = new Image(); im.onload = () => resolve(im); im.onerror = reject; im.src = url; });
+    URL.revokeObjectURL(url);
+    const scale = Math.min(1, 720 / Math.max(img.naturalWidth, img.naturalHeight));
+    const w = Math.max(1, Math.round(img.naturalWidth * scale)), h = Math.max(1, Math.round(img.naturalHeight * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = w; canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(img, 0, 0, w, h);
+    const data = ctx.getImageData(0, 0, w, h);
+    const px = data.data;
+    let sum = 0;
+    for (let i = 0; i < px.length; i += 16) sum += 0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2];
+    const mean = sum / (px.length / 16) / 255;
+    const gain = Math.min(1.45, Math.max(1, 0.5 / Math.max(0.05, mean)));
+    const contrast = 1.05;
+    const src = new Uint8ClampedArray(px);
+    for (let i = 0; i < src.length; i += 4) {
+      for (let c = 0; c < 3; c++) src[i + c] = (src[i + c] * gain - 128) * contrast + 128;
+    }
+    // Unsharp mask: picture + 0.55 × (picture − soft picture)
+    const row = w * 4;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = y * row + x * 4;
+        for (let c = 0; c < 3; c++) {
+          const v = src[i + c];
+          if (x === 0 || y === 0 || x === w - 1 || y === h - 1) { px[i + c] = v; continue; }
+          const blur = (src[i - row - 4 + c] + src[i - row + c] + src[i - row + 4 + c] + src[i - 4 + c] + v + src[i + 4 + c] + src[i + row - 4 + c] + src[i + row + c] + src[i + row + 4 + c]) / 9;
+          px[i + c] = v + 0.55 * (v - blur);
+        }
+      }
+    }
+    ctx.putImageData(data, 0, 0);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.9));
+    if (!blob) return file;
+    return new File([blob], (file.name || "photo").replace(/\.[^.]+$/, "") + ".jpg", { type: "image/jpeg" });
+  } catch (e) {
+    return file;
+  }
+}
+
+// A live camera picture inside a round bubble.
+function VoiceVideo({ track, mirror }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !track) return undefined;
+    try { track.attach(el); } catch (e) { /* ignore */ }
+    return () => { try { track.detach(el); } catch (e) { /* already gone */ } };
+  }, [track]);
+  return <video ref={ref} className={`vr-video${mirror ? " is-mirror" : ""}`} autoPlay muted playsInline />;
+}
+
+const VOICE_REACTIONS = ["\u2764\uFE0F", "\u{1F602}", "\u{1F44F}", "\u{1F525}", "\u{1F44B}"];
+
 function voiceSnapshot(room, fallbackProfile) {
   const make = (p, isLocal) => {
     const m = voiceParseMeta(p.metadata);
@@ -531,16 +677,20 @@ function voiceSnapshot(room, fallbackProfile) {
       avatar: m.a || (isLocal ? fallbackProfile?.avatar : "") || "",
       speaking: Boolean(p.isSpeaking),
       muted: !p.isMicrophoneEnabled,
+      videoTrack: voiceCameraTrack(p),
       isLocal
     };
   };
   return [make(room.localParticipant, true), ...Array.from(room.remoteParticipants.values()).map((p) => make(p, false))];
 }
 
-function VoiceAvatar({ avatar, flag, size = 60, label = "", onZoom }) {
+function VoiceAvatar({ avatar, flag, size = 60, label = "", onZoom, videoTrack = null, mirror = false }) {
   const [broken, setBroken] = useState(false);
   useEffect(() => { setBroken(false); }, [avatar]);
   const style = { width: size, height: size, fontSize: Math.round(size * 0.5) };
+  if (videoTrack) {
+    return <span className="online-person-avatar has-video" style={style} aria-label={label || undefined}><VoiceVideo track={videoTrack} mirror={mirror} /></span>;
+  }
   const showImage = Boolean(avatar) && !broken;
   const inner = showImage
     ? <img src={avatar} alt="" loading="lazy" onError={() => setBroken(true)} />
@@ -639,10 +789,14 @@ function VoicePeople({ people, live, onZoom }) {
         const state = p.speaking ? "is-speaking" : p.muted ? "is-muted" : "is-live";
         const pos = grid ? undefined : { left: `${slots[i].x}%`, top: `calc(var(--vr-pad) + (100% - 2 * var(--vr-pad) - 22px) * ${slots[i].y.toFixed(4)})`, "--vr-delay": `${-(vrHash(key) % 40) / 10}s` };
         return (
-          <div role="listitem" className={`vr-person${p.speaking ? " is-speaking" : ""}`} key={key} style={pos}>
+          <div role="listitem" className={`vr-person${p.speaking ? " is-speaking" : ""}${p.videoTrack ? " has-video" : ""}`} key={key} data-pid={p.id || ""}
+            style={p.videoTrack ? { ...(pos || {}), "--vr-size": `${Math.round(px * (grid ? 1.25 : 1.6))}px` } : pos}>
             <div className="vr-float">
               <div className="vr-avatar-wrap">
-                <VoiceAvatar avatar={p.avatar} flag={p.flag} size={px} label={p.name} onZoom={onZoom} />
+                <VoiceAvatar avatar={p.avatar} flag={p.flag} size={p.videoTrack ? Math.round(px * (grid ? 1.25 : 1.6)) : px} label={p.name} onZoom={onZoom} videoTrack={p.videoTrack} mirror={p.isLocal} />
+                {(p.avatar || p.videoTrack) && flagCodeFromEmoji(p.flag) && (
+                  <img className="vr-flag-chip" src={`https://flagcdn.com/w40/${flagCodeFromEmoji(p.flag)}.png`} alt="" draggable={false} />
+                )}
                 {live && (
                   <span className={`vr-badge ${state}`} aria-label={p.speaking ? "Speaking" : p.muted ? "Muted" : "Mic on"}>
                     {p.speaking
@@ -1187,6 +1341,16 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
   }, []);
   const [zoom, setZoom] = useState(null);
   const roomRef = useRef(null);
+  // Intel camera
+  const camRef = useRef(null);
+  const lithoRef = useRef(true); // Litho starts on; ✨ turns it off
+  const [litho, setLitho] = useState(lithoRef.current);
+  const [camOn, setCamOn] = useState(false);
+  const [camBusy, setCamBusy] = useState(false);
+  // Floating reactions
+  const voicePageRef = useRef(null);
+  const lastReactRef = useRef(0);
+  const [floats, setFloats] = useState([]);
   const audioHostRef = useRef(null);
   const leavingRef = useRef(false);
   const sessionRef = useRef(null);
@@ -1249,6 +1413,10 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
   }, [roomSlug]);
 
   const teardown = useCallback(() => {
+    const cam = camRef.current;
+    camRef.current = null;
+    if (cam) cam.cam.stop();
+    setCamOn(false);
     const room = roomRef.current;
     roomRef.current = null;
     if (room) {
@@ -1283,6 +1451,29 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
     return () => { window.removeEventListener("pagehide", onHide); leavingRef.current = true; teardown(); };
   }, [teardown]);
 
+  // A reaction floats up from the person who sent it, on everyone's screen.
+  const showReaction = useCallback((identity, emoji) => {
+    if (!VOICE_REACTIONS.includes(emoji)) return;
+    const host = voicePageRef.current;
+    if (!host) return;
+    const hr = host.getBoundingClientRect();
+    let x = hr.width / 2, y = hr.height * 0.62;
+    try {
+      const el = identity ? host.querySelector(`[data-pid="${CSS.escape(identity)}"] .vr-avatar-wrap`) : null;
+      if (el) { const r = el.getBoundingClientRect(); x = r.left - hr.left + r.width / 2; y = r.top - hr.top + 4; }
+    } catch (e) { /* keep the middle */ }
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    setFloats((list) => [...list.slice(-24), { id, emoji, x, y, dx: Math.round(Math.random() * 50 - 25) }]);
+    setTimeout(() => setFloats((list) => list.filter((r) => r.id !== id)), 2500);
+  }, []);
+  const onReactionData = useCallback((payload, participant, kind, topic) => {
+    if (topic && topic !== "react") return;
+    try {
+      const msg = JSON.parse(new TextDecoder().decode(payload));
+      if (msg && msg.t === "r") showReaction(participant?.identity || "", String(msg.e || ""));
+    } catch (e) { /* not a reaction */ }
+  }, [showReaction]);
+
   const stopListening = useCallback(() => {
     listenGenRef.current += 1;
     const room = listenRef.current;
@@ -1306,14 +1497,16 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
       if (!res.ok || !data.success) throw new Error(data.error || data.message || "");
       const { Room, RoomEvent, Track } = await import("livekit-client");
       if (gen !== listenGenRef.current) return; // room changed or visitor joined meanwhile
-      const room = new Room();
+      const room = new Room({ adaptiveStream: true });
       const syncPeople = () => {
         if (listenRef.current !== room) return;
         setListenPeople(voiceSnapshot(room, null).filter((p) => !p.isLocal));
       };
       room
         .on(RoomEvent.TrackSubscribed, (track, publication, participant) => {
-          if (track.kind !== Track.Kind.Audio || listenRef.current !== room) return;
+          if (listenRef.current !== room) return;
+          if (track.kind === Track.Kind.Video) { syncPeople(); return; }
+          if (track.kind !== Track.Kind.Audio) return;
           syncPeople();
           if (roomRef.current) return; // joined in this tab: the hear-only line must never play anything
           // The same person talking from another phone/computer: don't play their own voice back to them.
@@ -1327,6 +1520,9 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
         .on(RoomEvent.ActiveSpeakersChanged, (speakers) => { if (listenRef.current === room) { setListenSpeaking(speakers.length > 0); syncPeople(); } })
         .on(RoomEvent.ParticipantConnected, syncPeople)
         .on(RoomEvent.ParticipantDisconnected, syncPeople)
+        .on(RoomEvent.DataReceived || "dataReceived", (...args) => { if (listenRef.current === room) onReactionData(...args); })
+        .on(RoomEvent.TrackPublished, syncPeople)
+        .on(RoomEvent.TrackUnpublished, syncPeople)
         .on(RoomEvent.ParticipantMetadataChanged, syncPeople)
         .on(RoomEvent.TrackMuted, syncPeople)
         .on(RoomEvent.TrackUnmuted, syncPeople)
@@ -1349,7 +1545,7 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
         setListening(false);
       }
     }
-  }, []);
+  }, [onReactionData]);
 
   // Start hearing the room on screen as soon as the visitor is on the Rooms screen (not joined).
   const roomsConfigured = roomInfo.configured !== false;
@@ -1443,11 +1639,13 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
       .on(RoomEvent.Reconnecting, () => setStatus("reconnecting"))
       .on(RoomEvent.Reconnected, () => { setStatus("connected"); sync(); })
       .on(RoomEvent.MediaDevicesError, (err) => setRoomError(voiceMicMessage(err)))
+      .on(RoomEvent.DataReceived || "dataReceived", onReactionData)
       .on(RoomEvent.ParticipantPermissionsChanged || "participantPermissionsChanged", (prev, participant) => {
         if (!participant || participant === room.localParticipant || participant.isLocal) {
           const locked = room.localParticipant?.permissions ? room.localParticipant.permissions.canPublish === false : false;
           setMicLocked(locked);
           if (locked) setRoomError("");
+          if (locked && camRef.current) { const cam = camRef.current; camRef.current = null; cam.cam.stop(); setCamOn(false); }
         }
         sync();
       })
@@ -1470,7 +1668,7 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
     sync();
     return data;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [forcedExit]);
+  }, [forcedExit, onReactionData]);
 
   // Network dropped for good: try again with a fresh token (tokens expire), starting muted.
   const autoRejoin = useCallback(async () => {
@@ -1502,14 +1700,16 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
   };
 
   const onPhotoPick = async (event) => {
-    const file = event.target.files?.[0];
+    let file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
     if (!/^image\/(jpeg|png|webp|gif)$/.test(file.type)) { setFormError("Photo must be a JPG, PNG, WebP or GIF image."); return; }
     if (file.size > VOICE_MAX_PHOTO_BYTES) { setFormError("Photo must be 5 MB or smaller."); return; }
     setFormError("");
-    setPhotoPreview(URL.createObjectURL(file));
     setPhotoBusy(true);
+    const original = file;
+    file = await voiceCleanPhoto(original);
+    setPhotoPreview(URL.createObjectURL(file));
     try {
       const body = new FormData();
       body.append("file", file);
@@ -1567,6 +1767,51 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
       setRoomError(voiceMicMessage(e));
     }
     setParticipants(voiceSnapshot(room, profileRef.current));
+  };
+
+  const toggleCamera = async () => {
+    const room = roomRef.current;
+    if (!room || status !== "connected" || camBusy) return;
+    if (camRef.current) {
+      const cam = camRef.current;
+      camRef.current = null;
+      setCamOn(false);
+      try { await room.localParticipant.unpublishTrack(cam.cam.track, true); } catch (e) { /* already gone */ }
+      cam.cam.stop();
+      setParticipants(voiceSnapshot(room, profileRef.current));
+      return;
+    }
+    if (micLocked) { setRoomError(t("mic_paused_msg")); return; }
+    setCamBusy(true);
+    let cam = null;
+    try {
+      cam = await voiceOpenCamera(lithoRef);
+      const { Track } = await import("livekit-client");
+      if (roomRef.current !== room) { cam.stop(); return; }
+      await room.localParticipant.publishTrack(cam.track, { source: Track.Source.Camera, simulcast: false, videoEncoding: { maxBitrate: 350000, maxFramerate: 15 } });
+      camRef.current = { cam };
+      setCamOn(true);
+      setRoomError("");
+    } catch (e) {
+      if (cam) cam.stop();
+      setRoomError(voiceCameraMessage(e));
+    } finally {
+      setCamBusy(false);
+      if (roomRef.current) setParticipants(voiceSnapshot(roomRef.current, profileRef.current));
+    }
+  };
+  const toggleLitho = () => {
+    lithoRef.current = !lithoRef.current;
+    setLitho(lithoRef.current);
+  };
+  const sendReaction = (emoji) => {
+    const room = roomRef.current;
+    if (!room || status !== "connected") return;
+    const now = Date.now();
+    if (now - lastReactRef.current < 350) return;
+    lastReactRef.current = now;
+    try { room.localParticipant.publishData(new TextEncoder().encode(JSON.stringify({ t: "r", e: emoji })), { reliable: false, topic: "react" }).catch(() => {}); } catch (e) { /* ignore */ }
+    showReaction(room.localParticipant.identity, emoji);
   };
 
   const leave = () => {
@@ -1760,7 +2005,7 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
   );
 
   return (
-    <section className={`online-voice-page vr-full${clean ? " is-clean" : ""}`}>
+    <section ref={voicePageRef} className={`online-voice-page vr-full${clean ? " is-clean" : ""}`}>
       <div className="vr-bg" onContextMenu={(e) => e.preventDefault()}>
         {currentMedia ? (
           currentMedia.kind === "youtube" ? (
@@ -1861,10 +2106,19 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
         </>
       )}
 
+      <div className="vr-reactions" aria-hidden="true">
+        {floats.map((r) => <span key={r.id} className="vr-react" style={{ left: r.x, top: r.y, "--dx": `${r.dx}px` }}>{r.emoji}</span>)}
+      </div>
+
       {/* Remote audio elements are attached here (kept in the DOM, visually hidden). */}
       <div ref={audioHostRef} className="voice-audio-host" aria-hidden="true"></div>
       <div ref={listenHostRef} className="voice-audio-host" aria-hidden="true"></div>
 
+      {live && (
+        <div className="vr-react-bar" role="group" aria-label="Reactions">
+          {VOICE_REACTIONS.map((e) => <button type="button" key={e} onClick={() => sendReaction(e)} aria-label={`Send ${e}`}>{e}</button>)}
+        </div>
+      )}
       {live ? (
         <div className="voice-controls" role="group" aria-label="Microphone controls">
           <div className="vr-ctl">
@@ -1877,6 +2131,18 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
             </button>
             <span className={micLocked ? "is-locked" : muted ? "" : "is-live"}>{micLocked ? t("mic_paused") : muted ? t("tap_to_talk") : t("mic_live")}</span>
           </div>
+          <div className="vr-ctl">
+            <button type="button" className={`vr-cam-btn${camOn ? " is-on" : ""}`} onClick={toggleCamera} disabled={status !== "connected" || camBusy || micLocked} aria-pressed={camOn} aria-label={camOn ? "Turn camera off" : "Turn camera on"}>
+              {camOn ? <Video size={24} strokeWidth={2.2} /> : <VideoOff size={24} strokeWidth={2.2} />}
+            </button>
+            <span className={camOn ? "is-live" : ""}>{camBusy ? t("camera_opening") : camOn ? t("camera_on") : t("camera")}</span>
+          </div>
+          {camOn && (
+            <div className="vr-ctl">
+              <button type="button" className={`vr-litho-btn${litho ? " is-on" : ""}`} onClick={toggleLitho} aria-pressed={litho} aria-label="Litho light filter">{"\u2728"}</button>
+              <span className={litho ? "is-live" : ""}>{t("litho")}</span>
+            </div>
+          )}
         </div>
       ) : (
         <div className="voice-controls vr-join-dock">
@@ -3597,6 +3863,32 @@ function HomeStylesInner() {
       .online-voice-page.vr-full .vr-join-dock { align-items: center; gap: 4px; padding: 6px 14px 10px; }
       .online-voice-page.vr-full .vr-join-dock .online-join-button { width: auto; max-width: 280px; min-height: 40px; padding: 0 22px; font-size: 14px; box-shadow: 0 6px 18px rgba(16, 185, 129, 0.3); }
       .online-voice-page.vr-full .vr-join-dock .voice-mic-note { font-size: 11.5px; }
+      /* ===== Intel: live cameras in the floating bubbles ===== */
+      .online-person-avatar.has-video { background: #000 !important; }
+      .vr-video { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 50%; pointer-events: none; }
+      .vr-video.is-mirror { transform: scaleX(-1); }
+      .vr-person.has-video { z-index: 2; }
+      .vr-person.has-video .online-person-avatar { box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.9), 0 10px 26px rgba(0, 0, 0, 0.5); }
+      .vr-person.has-video.is-speaking .online-person-avatar { box-shadow: 0 0 0 4px #34d399, 0 0 28px rgba(52, 211, 153, 0.6); }
+      .vr-flag-chip { position: absolute; top: -2px; left: -4px; width: 20px; height: 14px; object-fit: cover; border-radius: 3px; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55); pointer-events: none; }
+      .vr-person.has-video .vr-flag-chip { top: 2px; left: 2px; width: 24px; height: 17px; }
+      .online-voice-page.vr-full .vr-ctl .vr-cam-btn,
+      .online-voice-page.vr-full .vr-ctl .vr-litho-btn { display: grid; place-items: center; width: 48px; height: 48px; margin-top: 6px; padding: 0; border: 1px solid rgba(255, 255, 255, 0.22); border-radius: 50%; color: #fff; background: rgba(34, 44, 62, 0.92); font-size: 20px; cursor: pointer; }
+      .online-voice-page.vr-full .vr-ctl .vr-cam-btn.is-on { border-color: transparent; background: linear-gradient(145deg, #3b82f6, #1d4ed8); box-shadow: 0 0 0 5px rgba(59, 130, 246, 0.25); }
+      .online-voice-page.vr-full .vr-ctl .vr-litho-btn.is-on { border-color: transparent; background: linear-gradient(145deg, #fbbf24, #f472b6); box-shadow: 0 0 0 5px rgba(251, 191, 36, 0.22); }
+      .online-voice-page.vr-full .vr-ctl .vr-cam-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+      .online-voice-page.vr-full .voice-controls { gap: 18px; }
+      /* Reactions float up from the person who sent them */
+      .vr-react-bar { position: relative; z-index: 8; flex: 0 0 auto; display: flex; justify-content: center; gap: 8px; padding: 2px 0 0; }
+      .vr-react-bar button { width: 38px; height: 38px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: rgba(3, 12, 26, 0.7); font-size: 19px; line-height: 1; cursor: pointer; }
+      .vr-react-bar button:active { transform: scale(0.88); }
+      .vr-reactions { position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 10; overflow: hidden; pointer-events: none; }
+      .vr-react { position: absolute; font-size: 30px; line-height: 1; transform: translate(-50%, 0); animation: vr-react-up 2.4s ease-out forwards; text-shadow: 0 4px 12px rgba(0, 0, 0, 0.45); }
+      @keyframes vr-react-up { 0% { opacity: 0; transform: translate(-50%, 6px) scale(0.6); } 12% { opacity: 1; transform: translate(-50%, -14px) scale(1.15); } 100% { opacity: 0; transform: translate(calc(-50% + var(--dx, 0px)), -150px) scale(1); } }
+      .online-voice-page.vr-full.is-clean .vr-react-bar { opacity: 0; visibility: hidden; pointer-events: none; }
+      @media (prefers-reduced-motion: reduce) { .vr-react { animation-duration: 1.2s; } }
+      .bottom-nav-item .bottom-nav-tv { font-size: 18px; }
+
       /* Eye button: hide everything over the media except LIVE and Online */
       .online-voice-page.vr-full .vr-shade, .online-voice-page.vr-full .vr-field, .online-voice-page.vr-full .vr-notices,
       .online-voice-page.vr-full .vr-sound-row, .online-voice-page.vr-full .vr-media-bar, .online-voice-page.vr-full .voice-controls { transition: opacity 220ms ease, visibility 220ms ease; }
