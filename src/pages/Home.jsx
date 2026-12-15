@@ -532,157 +532,16 @@ function voiceCameraTrack(p) {
   } catch (e) { return null; }
 }
 
-// ---- Litho: the Intel camera beauty filter (always on, no button) ----
-// A small GPU program (WebGL) smooths skin while keeping eyes, lips and edges sharp (edge-aware blur, the
-// method beauty cameras use), lifts dark pictures evenly so every skin tone stays its own, and adds a touch
-// of contrast. Phones without WebGL fall back to the light lift only. The size and frame rate follow the
-// phone's power, and the camera frames are read with requestVideoFrameCallback so the picture is truly live.
+// ---- Intel camera ----
+// The camera goes straight to LiveKit through the phone's own video encoder, like video-call apps, so the
+// picture follows every move with no extra delay. Litho (light lift + clarity) is done where the picture is
+// shown: a tiny light reading once a second sets a brightness/contrast on the video, which costs almost nothing.
 function voiceCameraMessage(err) {
   const name = err?.name || "";
   if (name === "NotAllowedError" || name === "SecurityError") return "Camera access is blocked. Allow the camera for this site in your browser settings, then tap the camera again.";
   if (name === "NotFoundError" || name === "OverconstrainedError") return "No camera was found on this device.";
   if (name === "NotReadableError") return "Your camera is being used by another app. Close it and try again.";
   return "The camera could not be started.";
-}
-const LITHO_VERTEX = "attribute vec2 p; varying vec2 v; void main(){ v = p * 0.5 + 0.5; gl_Position = vec4(p, 0.0, 1.0); }";
-const LITHO_FRAGMENT = `precision mediump float;
-varying vec2 v;
-uniform sampler2D t;
-uniform vec2 off; uniform vec2 sc; uniform vec2 px; uniform float gain; uniform float smoothAmt;
-vec3 at(vec2 o) { return texture2D(t, off + (v + o) * sc).rgb; }
-void main() {
-  vec3 c = at(vec2(0.0));
-  vec3 sum = c; float wsum = 1.0;
-  for (int i = 0; i < 8; i++) {
-    float a = float(i) * 0.7853982;
-    vec2 d = vec2(cos(a), sin(a)) * px;
-    vec3 s1 = at(d * 2.0); float w1 = exp(-dot(s1 - c, s1 - c) * 60.0);
-    vec3 s2 = at(d * 4.0); float w2 = exp(-dot(s2 - c, s2 - c) * 60.0) * 0.7;
-    sum += s1 * w1 + s2 * w2; wsum += w1 + w2;
-  }
-  vec3 o = mix(c, sum / wsum, smoothAmt);
-  o = o * gain;
-  o = (o - 0.5) * 1.06 + 0.5;
-  gl_FragColor = vec4(clamp(o, 0.0, 1.0), 1.0);
-}`;
-function lithoGl(canvas) {
-  try {
-    const gl = canvas.getContext("webgl", { alpha: false, antialias: false, depth: false, preserveDrawingBuffer: true, powerPreference: "low-power" });
-    if (!gl) return null;
-    const make = (type, src) => { const sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh); if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error("shader"); return sh; };
-    const prog = gl.createProgram();
-    gl.attachShader(prog, make(gl.VERTEX_SHADER, LITHO_VERTEX));
-    gl.attachShader(prog, make(gl.FRAGMENT_SHADER, LITHO_FRAGMENT));
-    gl.linkProgram(prog);
-    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return null;
-    gl.useProgram(prog);
-    const buf = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
-    const loc = gl.getAttribLocation(prog, "p");
-    gl.enableVertexAttribArray(loc);
-    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-    const tex = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, tex);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    const u = (n) => gl.getUniformLocation(prog, n);
-    return { gl, uOff: u("off"), uSc: u("sc"), uPx: u("px"), uGain: u("gain"), uSmooth: u("smoothAmt") };
-  } catch (e) { return null; }
-}
-async function voiceOpenCamera() {
-  if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error("No camera"), { name: "NotFoundError" });
-  const lite = voiceLiteDevice();
-  const SIZE = lite ? 256 : 384;
-  const FPS = lite ? 12 : 20;
-  const stream = await navigator.mediaDevices.getUserMedia({
-    audio: false,
-    video: { facingMode: "user", width: { ideal: lite ? 480 : 640 }, height: { ideal: lite ? 360 : 480 }, frameRate: { ideal: FPS, max: 24 } }
-  });
-  // The camera <video> must sit in the page and be "visible", otherwise phones pause it and the picture freezes.
-  const video = document.createElement("video");
-  video.muted = true;
-  video.playsInline = true;
-  video.setAttribute("playsinline", "");
-  video.setAttribute("aria-hidden", "true");
-  video.style.cssText = "position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:0.01;pointer-events:none;z-index:-1;";
-  video.srcObject = stream;
-  document.body.appendChild(video);
-  await video.play().catch(() => {});
-  const canvas = document.createElement("canvas");
-  canvas.width = SIZE;
-  canvas.height = SIZE;
-  const fx = lithoGl(canvas);
-  const ctx = fx ? null : canvas.getContext("2d", { alpha: false });
-  const canFilter = ctx && "filter" in ctx;
-  const probe = document.createElement("canvas");
-  probe.width = 16;
-  probe.height = 16;
-  const pctx = probe.getContext("2d", { willReadFrequently: true });
-  let gain = 1;
-  let frame = 0;
-  let last = 0;
-  let stopped = false;
-  let timer = null;
-  let vfc = null;
-  const minGap = 1000 / FPS - 4;
-  const render = () => {
-    const vw = video.videoWidth, vh = video.videoHeight;
-    if (!vw || !vh) return;
-    const side = Math.min(vw, vh);
-    const sx = (vw - side) / 2, sy = (vh - side) / 2;
-    if (frame % 12 === 0) {
-      try {
-        pctx.drawImage(video, sx, sy, side, side, 0, 0, 16, 16);
-        const d = pctx.getImageData(0, 0, 16, 16).data;
-        let sum = 0;
-        for (let i = 0; i < d.length; i += 4) sum += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
-        const mean = sum / (d.length / 4) / 255;
-        const want = Math.min(1.6, Math.max(1, 0.48 / Math.max(0.05, mean)));
-        gain += (want - gain) * 0.4;
-      } catch (e) { /* keep last light level */ }
-    }
-    frame += 1;
-    if (fx) {
-      const { gl } = fx;
-      gl.viewport(0, 0, SIZE, SIZE);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, video);
-      gl.uniform2f(fx.uOff, sx / vw, sy / vh);
-      gl.uniform2f(fx.uSc, side / vw, side / vh);
-      gl.uniform2f(fx.uPx, 1 / SIZE, 1 / SIZE);
-      gl.uniform1f(fx.uGain, gain);
-      gl.uniform1f(fx.uSmooth, 0.65);
-      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    } else {
-      if (canFilter) ctx.filter = `brightness(${gain.toFixed(3)}) contrast(1.06)`;
-      ctx.drawImage(video, sx, sy, side, side, 0, 0, SIZE, SIZE);
-    }
-  };
-  const loop = (now) => {
-    if (stopped) return;
-    const t = typeof now === "number" ? now : performance.now();
-    if (t - last >= minGap) { last = t; try { render(); } catch (e) { /* skip this frame */ } }
-    if (video.requestVideoFrameCallback) vfc = video.requestVideoFrameCallback(loop);
-    else timer = setTimeout(loop, 1000 / FPS);
-  };
-  loop();
-  const track = canvas.captureStream(FPS).getVideoTracks()[0];
-  return {
-    track,
-    stop() {
-      stopped = true;
-      clearTimeout(timer);
-      try { if (vfc !== null && video.cancelVideoFrameCallback) video.cancelVideoFrameCallback(vfc); } catch (e) { /* ignore */ }
-      try { track.stop(); } catch (e) { /* ignore */ }
-      stream.getTracks().forEach((t) => { try { t.stop(); } catch (e) { /* ignore */ } });
-      video.srcObject = null;
-      video.remove();
-      try { fx?.gl.getExtension("WEBGL_lose_context")?.loseContext(); } catch (e) { /* ignore */ }
-    }
-  };
 }
 
 // ---- Who is talking, measured on this phone (instant) ----
@@ -805,13 +664,40 @@ async function voiceCleanPhoto(file) {
 // A live camera picture inside a round bubble.
 function VoiceVideo({ track, mirror }) {
   const ref = useRef(null);
+  const [gain, setGain] = useState(1);
   useEffect(() => {
     const el = ref.current;
     if (!el || !track) return undefined;
     try { track.attach(el); } catch (e) { /* ignore */ }
     return () => { try { track.detach(el); } catch (e) { /* already gone */ } };
   }, [track]);
-  return <video ref={ref} className={`vr-video${mirror ? " is-mirror" : ""}`} autoPlay muted playsInline />;
+  // Litho: read the picture's light once a second and lift dark pictures evenly (skin tone kept).
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    const probe = document.createElement("canvas");
+    probe.width = 12;
+    probe.height = 12;
+    const pctx = probe.getContext("2d", { willReadFrequently: true });
+    let g = 1;
+    const read = () => {
+      if (!el.videoWidth || document.hidden) return;
+      try {
+        pctx.drawImage(el, 0, 0, 12, 12);
+        const d = pctx.getImageData(0, 0, 12, 12).data;
+        let sum = 0;
+        for (let i = 0; i < d.length; i += 4) sum += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+        const mean = sum / (d.length / 4) / 255;
+        const want = Math.min(1.6, Math.max(1, 0.48 / Math.max(0.05, mean)));
+        g += (want - g) * 0.5;
+        setGain((old) => (Math.abs(old - g) > 0.02 ? Math.round(g * 100) / 100 : old));
+      } catch (e) { /* keep last */ }
+    };
+    const timer = setInterval(read, voiceLiteDevice() ? 1500 : 1000);
+    return () => clearInterval(timer);
+  }, [track]);
+  return <video ref={ref} className={`vr-video${mirror ? " is-mirror" : ""}`} autoPlay muted playsInline
+    style={{ filter: `brightness(${gain}) contrast(1.06) saturate(1.06)` }} />;
 }
 
 const VOICE_REACTIONS = ["\u2764\uFE0F", "\u{1F602}", "\u{1F44F}", "\u{1F525}", "\u{1F44B}"];
@@ -1491,7 +1377,6 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
   const [zoom, setZoom] = useState(null);
   const roomRef = useRef(null);
   // Intel camera
-  const camRef = useRef(null);
   // Instant talk detection for the background media
   const meterRef = useRef(null);
   const [fastTalk, setFastTalk] = useState({ speaking: false, working: false });
@@ -1569,10 +1454,7 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
   }, [roomSlug]);
 
   const teardown = useCallback(() => {
-    const cam = camRef.current;
-    camRef.current = null;
-    if (cam) cam.cam.stop();
-    setCamOn(false);
+    setCamOn(false); // leaving the room also stops the camera
     const room = roomRef.current;
     roomRef.current = null;
     if (room) {
@@ -1811,7 +1693,7 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
           const locked = room.localParticipant?.permissions ? room.localParticipant.permissions.canPublish === false : false;
           setMicLocked(locked);
           if (locked) setRoomError("");
-          if (locked && camRef.current) { const cam = camRef.current; camRef.current = null; cam.cam.stop(); setCamOn(false); }
+          if (locked) { setCamOn(false); room.localParticipant.setCameraEnabled(false).catch(() => {}); }
         }
         sync();
       })
@@ -1938,28 +1820,27 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
   const toggleCamera = async () => {
     const room = roomRef.current;
     if (!room || status !== "connected" || camBusy) return;
-    if (camRef.current) {
-      const cam = camRef.current;
-      camRef.current = null;
+    const lp = room.localParticipant;
+    if (camOn) {
       setCamOn(false);
-      try { await room.localParticipant.unpublishTrack(cam.cam.track, true); } catch (e) { /* already gone */ }
-      cam.cam.stop();
+      try { await lp.setCameraEnabled(false); } catch (e) { /* already off */ }
       setParticipants(voiceSnapshot(room, profileRef.current));
       return;
     }
     if (micLocked) { setRoomError(t("mic_paused_msg")); return; }
     setCamBusy(true);
-    let cam = null;
     try {
-      cam = await voiceOpenCamera();
-      const { Track } = await import("livekit-client");
-      if (roomRef.current !== room) { cam.stop(); return; }
-      await room.localParticipant.publishTrack(cam.track, { source: Track.Source.Camera, simulcast: false, videoEncoding: { maxBitrate: 350000, maxFramerate: 15 } });
-      camRef.current = { cam };
+      const lite = voiceLiteDevice();
+      await lp.setCameraEnabled(
+        true,
+        { facingMode: "user", resolution: lite ? { width: 480, height: 360, frameRate: 20 } : { width: 640, height: 480, frameRate: 24 } },
+        { simulcast: !lite, videoEncoding: { maxBitrate: lite ? 300000 : 600000, maxFramerate: lite ? 20 : 24 } }
+      );
+      if (roomRef.current !== room) return;
       setCamOn(true);
       setRoomError("");
     } catch (e) {
-      if (cam) cam.stop();
+      try { await lp.setCameraEnabled(false); } catch (er) { /* ignore */ }
       setRoomError(voiceCameraMessage(e));
     } finally {
       setCamBusy(false);
