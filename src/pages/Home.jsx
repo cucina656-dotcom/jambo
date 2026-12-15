@@ -31,7 +31,7 @@ const GWAMO_LANGS = [
 const GWAMO_TEXT = {
   en: {
     tab_online: "Online", tab_friends: "Friends", close: "Close", view_hide: "Hide", view_show: "Show",
-    camera: "Camera", camera_on: "Camera on", camera_opening: "Opening\u2026", litho: "Litho",
+    camera: "Camera", camera_on: "Camera on", camera_opening: "Opening\u2026",
     tagline: "Talk. Connect. Make friends.",
     menu_about: "About Gwamo", menu_help: "Help", menu_privacy: "Privacy policy", menu_language: "Language",
     live: "LIVE", opening_soon_caps: "OPENING SOON", opening_soon: "Opening soon",
@@ -63,7 +63,7 @@ const GWAMO_TEXT = {
   },
   rw: {
     tab_online: "Inama", tab_friends: "Inshuti", close: "Funga", view_hide: "Hisha", view_show: "Erekana",
-    camera: "Kamera", camera_on: "Kamera iriho", camera_opening: "Irafunguka\u2026", litho: "Litho",
+    camera: "Kamera", camera_on: "Kamera iriho", camera_opening: "Irafunguka\u2026",
     tagline: "Ganira. Menyana. Gira inshuti.",
     menu_about: "Ibyerekeye Gwamo", menu_help: "Ubufasha", menu_privacy: "Ibanga ry'amakuru", menu_language: "Ururimi",
     live: "IKIGANIRO KIRI KUBA", opening_soon_caps: "BIRAZA VUBA", opening_soon: "Biraza vuba",
@@ -412,7 +412,7 @@ function voiceSortRooms(rooms) {
 const VOICE_VISITOR_KEY = "gwamo-voice-visitor";
 // Shared music/video playlist (managed with the Romantic Stories PIN). Media is silenced while anyone speaks.
 const VOICE_MEDIA_LEVEL = 0.85;
-const VOICE_DUCK_RESTORE_MS = 1100;
+const VOICE_DUCK_RESTORE_MS = 150; // media comes back almost at once when talking stops
 const VOICE_UPLOAD_PIECE = 20 * 1024 * 1024; // big files go up in 20 MB pieces, so any size works
 const VOICE_MAX_PHOTO_BYTES = 5 * 1024 * 1024;
 
@@ -532,11 +532,11 @@ function voiceCameraTrack(p) {
   } catch (e) { return null; }
 }
 
-// ---- Litho: the Intel camera light filter ----
-// Lights up a dark picture evenly: every colour is raised by the same amount, so each person's skin tone
-// stays exactly their own, only clearer. A touch of contrast and colour adds sharpness. It runs on a small
-// square canvas at 15 frames a second so low-memory phones can keep up.
-const LITHO_SIZE = 360;
+// ---- Litho: the Intel camera beauty filter (always on, no button) ----
+// A small GPU program (WebGL) smooths skin while keeping eyes, lips and edges sharp (edge-aware blur, the
+// method beauty cameras use), lifts dark pictures evenly so every skin tone stays its own, and adds a touch
+// of contrast. Phones without WebGL fall back to the light lift only. The size and frame rate follow the
+// phone's power, and the camera frames are read with requestVideoFrameCallback so the picture is truly live.
 function voiceCameraMessage(err) {
   const name = err?.name || "";
   if (name === "NotAllowedError" || name === "SecurityError") return "Camera access is blocked. Allow the camera for this site in your browser settings, then tap the camera again.";
@@ -544,66 +544,215 @@ function voiceCameraMessage(err) {
   if (name === "NotReadableError") return "Your camera is being used by another app. Close it and try again.";
   return "The camera could not be started.";
 }
-async function voiceOpenCamera(lithoRef) {
+const LITHO_VERTEX = "attribute vec2 p; varying vec2 v; void main(){ v = p * 0.5 + 0.5; gl_Position = vec4(p, 0.0, 1.0); }";
+const LITHO_FRAGMENT = `precision mediump float;
+varying vec2 v;
+uniform sampler2D t;
+uniform vec2 off; uniform vec2 sc; uniform vec2 px; uniform float gain; uniform float smoothAmt;
+vec3 at(vec2 o) { return texture2D(t, off + (v + o) * sc).rgb; }
+void main() {
+  vec3 c = at(vec2(0.0));
+  vec3 sum = c; float wsum = 1.0;
+  for (int i = 0; i < 8; i++) {
+    float a = float(i) * 0.7853982;
+    vec2 d = vec2(cos(a), sin(a)) * px;
+    vec3 s1 = at(d * 2.0); float w1 = exp(-dot(s1 - c, s1 - c) * 60.0);
+    vec3 s2 = at(d * 4.0); float w2 = exp(-dot(s2 - c, s2 - c) * 60.0) * 0.7;
+    sum += s1 * w1 + s2 * w2; wsum += w1 + w2;
+  }
+  vec3 o = mix(c, sum / wsum, smoothAmt);
+  o = o * gain;
+  o = (o - 0.5) * 1.06 + 0.5;
+  gl_FragColor = vec4(clamp(o, 0.0, 1.0), 1.0);
+}`;
+function lithoGl(canvas) {
+  try {
+    const gl = canvas.getContext("webgl", { alpha: false, antialias: false, depth: false, preserveDrawingBuffer: true, powerPreference: "low-power" });
+    if (!gl) return null;
+    const make = (type, src) => { const sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh); if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error("shader"); return sh; };
+    const prog = gl.createProgram();
+    gl.attachShader(prog, make(gl.VERTEX_SHADER, LITHO_VERTEX));
+    gl.attachShader(prog, make(gl.FRAGMENT_SHADER, LITHO_FRAGMENT));
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return null;
+    gl.useProgram(prog);
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(prog, "p");
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    const u = (n) => gl.getUniformLocation(prog, n);
+    return { gl, uOff: u("off"), uSc: u("sc"), uPx: u("px"), uGain: u("gain"), uSmooth: u("smoothAmt") };
+  } catch (e) { return null; }
+}
+async function voiceOpenCamera() {
   if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error("No camera"), { name: "NotFoundError" });
+  const lite = voiceLiteDevice();
+  const SIZE = lite ? 256 : 384;
+  const FPS = lite ? 12 : 20;
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: false,
-    video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 15, max: 20 } }
+    video: { facingMode: "user", width: { ideal: lite ? 480 : 640 }, height: { ideal: lite ? 360 : 480 }, frameRate: { ideal: FPS, max: 24 } }
   });
+  // The camera <video> must sit in the page and be "visible", otherwise phones pause it and the picture freezes.
   const video = document.createElement("video");
   video.muted = true;
   video.playsInline = true;
   video.setAttribute("playsinline", "");
+  video.setAttribute("aria-hidden", "true");
+  video.style.cssText = "position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:0.01;pointer-events:none;z-index:-1;";
   video.srcObject = stream;
+  document.body.appendChild(video);
   await video.play().catch(() => {});
   const canvas = document.createElement("canvas");
-  canvas.width = LITHO_SIZE;
-  canvas.height = LITHO_SIZE;
-  const ctx = canvas.getContext("2d", { alpha: false });
-  const probe = document.createElement("canvas");
-  probe.width = 24;
-  probe.height = 24;
-  const pctx = probe.getContext("2d", { willReadFrequently: true });
+  canvas.width = SIZE;
+  canvas.height = SIZE;
+  const fx = lithoGl(canvas);
+  const ctx = fx ? null : canvas.getContext("2d", { alpha: false });
   const canFilter = ctx && "filter" in ctx;
+  const probe = document.createElement("canvas");
+  probe.width = 16;
+  probe.height = 16;
+  const pctx = probe.getContext("2d", { willReadFrequently: true });
   let gain = 1;
   let frame = 0;
-  let timer = null;
+  let last = 0;
   let stopped = false;
-  const draw = () => {
-    if (stopped) return;
+  let timer = null;
+  let vfc = null;
+  const minGap = 1000 / FPS - 4;
+  const render = () => {
     const vw = video.videoWidth, vh = video.videoHeight;
-    if (vw && vh) {
-      const side = Math.min(vw, vh);
-      const sx = (vw - side) / 2, sy = (vh - side) / 2;
-      if (lithoRef.current && frame % 15 === 0) {
-        try {
-          pctx.drawImage(video, sx, sy, side, side, 0, 0, 24, 24);
-          const d = pctx.getImageData(0, 0, 24, 24).data;
-          let sum = 0;
-          for (let i = 0; i < d.length; i += 4) sum += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
-          const mean = sum / (d.length / 4) / 255;
-          const want = Math.min(1.7, Math.max(1, 0.5 / Math.max(0.05, mean)));
-          gain += (want - gain) * 0.35;
-        } catch (e) { /* keep last light level */ }
-      }
-      if (canFilter) ctx.filter = lithoRef.current ? `brightness(${gain.toFixed(3)}) contrast(1.07) saturate(1.06)` : "none";
-      ctx.drawImage(video, sx, sy, side, side, 0, 0, LITHO_SIZE, LITHO_SIZE);
-      frame += 1;
+    if (!vw || !vh) return;
+    const side = Math.min(vw, vh);
+    const sx = (vw - side) / 2, sy = (vh - side) / 2;
+    if (frame % 12 === 0) {
+      try {
+        pctx.drawImage(video, sx, sy, side, side, 0, 0, 16, 16);
+        const d = pctx.getImageData(0, 0, 16, 16).data;
+        let sum = 0;
+        for (let i = 0; i < d.length; i += 4) sum += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+        const mean = sum / (d.length / 4) / 255;
+        const want = Math.min(1.6, Math.max(1, 0.48 / Math.max(0.05, mean)));
+        gain += (want - gain) * 0.4;
+      } catch (e) { /* keep last light level */ }
     }
-    timer = setTimeout(draw, 66);
+    frame += 1;
+    if (fx) {
+      const { gl } = fx;
+      gl.viewport(0, 0, SIZE, SIZE);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, video);
+      gl.uniform2f(fx.uOff, sx / vw, sy / vh);
+      gl.uniform2f(fx.uSc, side / vw, side / vh);
+      gl.uniform2f(fx.uPx, 1 / SIZE, 1 / SIZE);
+      gl.uniform1f(fx.uGain, gain);
+      gl.uniform1f(fx.uSmooth, 0.65);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    } else {
+      if (canFilter) ctx.filter = `brightness(${gain.toFixed(3)}) contrast(1.06)`;
+      ctx.drawImage(video, sx, sy, side, side, 0, 0, SIZE, SIZE);
+    }
   };
-  draw();
-  const track = canvas.captureStream(15).getVideoTracks()[0];
+  const loop = (now) => {
+    if (stopped) return;
+    const t = typeof now === "number" ? now : performance.now();
+    if (t - last >= minGap) { last = t; try { render(); } catch (e) { /* skip this frame */ } }
+    if (video.requestVideoFrameCallback) vfc = video.requestVideoFrameCallback(loop);
+    else timer = setTimeout(loop, 1000 / FPS);
+  };
+  loop();
+  const track = canvas.captureStream(FPS).getVideoTracks()[0];
   return {
     track,
     stop() {
       stopped = true;
       clearTimeout(timer);
+      try { if (vfc !== null && video.cancelVideoFrameCallback) video.cancelVideoFrameCallback(vfc); } catch (e) { /* ignore */ }
       try { track.stop(); } catch (e) { /* ignore */ }
       stream.getTracks().forEach((t) => { try { t.stop(); } catch (e) { /* ignore */ } });
       video.srcObject = null;
+      video.remove();
+      try { fx?.gl.getExtension("WEBGL_lose_context")?.loseContext(); } catch (e) { /* ignore */ }
     }
   };
+}
+
+// ---- Who is talking, measured on this phone (instant) ----
+// Listens to each voice track with a tiny Web Audio meter, so the background media goes quiet the moment
+// someone starts talking and comes back as soon as they stop, without waiting for the server.
+class VoiceActivityMeter {
+  constructor(onChange) {
+    this.onChange = onChange;
+    this.items = new Map();
+    this.ctx = null;
+    this.timer = null;
+    this.lastLoud = 0;
+    this.state = { speaking: false, working: false };
+  }
+  ensure() {
+    if (!this.ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return false;
+      try { this.ctx = new AC(); } catch (e) { return false; }
+      const wake = () => { this.ctx?.resume().catch(() => {}); };
+      document.addEventListener("pointerdown", wake, { capture: true, passive: true });
+      document.addEventListener("keydown", wake, { capture: true });
+    }
+    if (this.ctx.state === "suspended") this.ctx.resume().catch(() => {});
+    return true;
+  }
+  add(id, mst) {
+    if (!id || !mst || this.items.has(id) || !this.ensure()) return;
+    try {
+      const src = this.ctx.createMediaStreamSource(new MediaStream([mst]));
+      const an = this.ctx.createAnalyser();
+      an.fftSize = 512;
+      src.connect(an);
+      this.items.set(id, { src, an, buf: new Float32Array(an.fftSize), floor: 0.01 });
+      if (!this.timer) this.timer = setInterval(() => this.tick(), 60);
+    } catch (e) { /* this browser can't meter this track; the server signal is used */ }
+  }
+  remove(id) {
+    const it = this.items.get(id);
+    if (!it) return;
+    try { it.src.disconnect(); } catch (e) { /* ignore */ }
+    this.items.delete(id);
+    if (!this.items.size) this.clear();
+  }
+  clear() {
+    for (const it of this.items.values()) { try { it.src.disconnect(); } catch (e) { /* ignore */ } }
+    this.items.clear();
+    clearInterval(this.timer);
+    this.timer = null;
+    this.emit(false, false);
+  }
+  tick() {
+    let loud = false;
+    for (const it of this.items.values()) {
+      it.an.getFloatTimeDomainData(it.buf);
+      let s = 0;
+      for (let i = 0; i < it.buf.length; i += 2) s += it.buf[i] * it.buf[i];
+      const rms = Math.sqrt(s / (it.buf.length / 2));
+      it.floor = rms < it.floor ? rms : it.floor + (rms - it.floor) * 0.002; // slow background-noise level
+      if (rms > Math.max(0.018, it.floor * 3)) loud = true;
+    }
+    const now = Date.now();
+    if (loud) this.lastLoud = now;
+    this.emit(loud || now - this.lastLoud < 220, this.ctx?.state === "running");
+  }
+  emit(speaking, working) {
+    if (speaking === this.state.speaking && working === this.state.working) return;
+    this.state = { speaking, working };
+    this.onChange(this.state);
+  }
 }
 
 // Profile photo clean-up before upload: evens out the light (same lift for every colour, so the skin tone
@@ -1343,8 +1492,14 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
   const roomRef = useRef(null);
   // Intel camera
   const camRef = useRef(null);
-  const lithoRef = useRef(true); // Litho starts on; ✨ turns it off
-  const [litho, setLitho] = useState(lithoRef.current);
+  // Instant talk detection for the background media
+  const meterRef = useRef(null);
+  const [fastTalk, setFastTalk] = useState({ speaking: false, working: false });
+  const meter = useCallback(() => {
+    if (!meterRef.current) meterRef.current = new VoiceActivityMeter(setFastTalk);
+    return meterRef.current;
+  }, []);
+  useEffect(() => () => { meterRef.current?.clear(); }, []);
   const [camOn, setCamOn] = useState(false);
   const [camBusy, setCamBusy] = useState(false);
   // Floating reactions
@@ -1362,7 +1517,8 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
 
   const me = participants.find((p) => p.isLocal);
   const muted = me ? me.muted : true;
-  const anySpeaking = participants.some((p) => p.speaking) || (listening && listenSpeaking);
+  const serverSpeaking = participants.some((p) => p.speaking) || (listening && listenSpeaking);
+  const anySpeaking = fastTalk.working ? fastTalk.speaking : serverSpeaking;
 
   // ---- Open rooms with live counts (refreshed while the page is visible) ----
   useEffect(() => {
@@ -1423,6 +1579,7 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
       try { room.removeAllListeners(); room.disconnect(); } catch (e) { /* ignore */ }
     }
     if (audioHostRef.current) audioHostRef.current.innerHTML = "";
+    meterRef.current?.clear();
   }, []);
 
   // A moderator removed/blocked this visitor: stop cleanly and say why (never loop on "reconnecting").
@@ -1480,6 +1637,7 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
     listenRef.current = null;
     if (room) { try { room.removeAllListeners(); room.disconnect(); } catch (e) { /* already closed */ } }
     if (listenHostRef.current) listenHostRef.current.innerHTML = "";
+    meterRef.current?.clear();
     setListening(false);
     setListenSpeaking(false);
     setListenBlocked(false);
@@ -1515,6 +1673,7 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
           const el = track.attach();
           el.muted = voiceOtherTabLive();
           if (listenHostRef.current) listenHostRef.current.appendChild(el);
+          meter().add(track.sid || track.mediaStreamTrack?.id, track.mediaStreamTrack);
         })
         .on(RoomEvent.TrackUnsubscribed, (track) => { track.detach().forEach((el) => el.remove()); syncPeople(); })
         .on(RoomEvent.ActiveSpeakersChanged, (speakers) => { if (listenRef.current === room) { setListenSpeaking(speakers.length > 0); syncPeople(); } })
@@ -1627,14 +1786,21 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
       .on(RoomEvent.TrackUnmuted, sync)
       .on(RoomEvent.TrackPublished, sync)
       .on(RoomEvent.TrackUnpublished, sync)
-      .on(RoomEvent.LocalTrackPublished, sync)
+      .on(RoomEvent.LocalTrackPublished, (pub) => {
+        // My own voice also quiets the media at once (and keeps it out of my microphone).
+        if (pub?.kind === Track.Kind.Audio || pub?.source === "microphone") meter().add("local-mic", pub.track?.mediaStreamTrack);
+        sync();
+      })
       .on(RoomEvent.LocalTrackUnpublished, sync)
       .on(RoomEvent.ActiveSpeakersChanged, sync)
       .on(RoomEvent.TrackSubscribed, (track) => {
-        if (track.kind === Track.Kind.Audio && audioHostRef.current) audioHostRef.current.appendChild(track.attach());
+        if (track.kind === Track.Kind.Audio && audioHostRef.current) {
+          audioHostRef.current.appendChild(track.attach());
+          meter().add(track.sid || track.mediaStreamTrack?.id, track.mediaStreamTrack);
+        }
         sync();
       })
-      .on(RoomEvent.TrackUnsubscribed, (track) => { track.detach().forEach((el) => el.remove()); sync(); })
+      .on(RoomEvent.TrackUnsubscribed, (track) => { track.detach().forEach((el) => el.remove()); meterRef.current?.remove(track.sid || track.mediaStreamTrack?.id); sync(); })
       .on(RoomEvent.AudioPlaybackStatusChanged, () => setNeedsAudioTap(!room.canPlaybackAudio))
       .on(RoomEvent.Reconnecting, () => setStatus("reconnecting"))
       .on(RoomEvent.Reconnected, () => { setStatus("connected"); sync(); })
@@ -1785,7 +1951,7 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
     setCamBusy(true);
     let cam = null;
     try {
-      cam = await voiceOpenCamera(lithoRef);
+      cam = await voiceOpenCamera();
       const { Track } = await import("livekit-client");
       if (roomRef.current !== room) { cam.stop(); return; }
       await room.localParticipant.publishTrack(cam.track, { source: Track.Source.Camera, simulcast: false, videoEncoding: { maxBitrate: 350000, maxFramerate: 15 } });
@@ -1799,10 +1965,6 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
       setCamBusy(false);
       if (roomRef.current) setParticipants(voiceSnapshot(roomRef.current, profileRef.current));
     }
-  };
-  const toggleLitho = () => {
-    lithoRef.current = !lithoRef.current;
-    setLitho(lithoRef.current);
   };
   const sendReaction = (emoji) => {
     const room = roomRef.current;
@@ -1909,14 +2071,14 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
       ramp.timer = setInterval(() => {
         guard += 1;
         let diff = target - el.volume;
-        if (Math.abs(diff) < 0.05 || guard > 14) {
+        if (Math.abs(diff) < 0.05 || guard > 6) {
           clearInterval(ramp.timer);
           try { el.volume = target; } catch (e) { /* iOS keeps volume fixed */ }
           el.muted = !soundOn || target === 0; // muting is what really works on iPhones
           return;
         }
-        try { el.volume = Math.min(1, Math.max(0, el.volume + Math.sign(diff) * 0.14)); } catch (e) { /* ignore */ }
-      }, 35);
+        try { el.volume = Math.min(1, Math.max(0, el.volume + Math.sign(diff) * 0.3)); } catch (e) { /* ignore */ }
+      }, 25);
     };
     if (userPaused) { el.pause(); return undefined; }
     if (!soundOn) { el.muted = true; const p0 = el.play && el.play(); if (p0 && p0.catch) p0.catch(() => {}); return undefined; }
@@ -2137,12 +2299,6 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
             </button>
             <span className={camOn ? "is-live" : ""}>{camBusy ? t("camera_opening") : camOn ? t("camera_on") : t("camera")}</span>
           </div>
-          {camOn && (
-            <div className="vr-ctl">
-              <button type="button" className={`vr-litho-btn${litho ? " is-on" : ""}`} onClick={toggleLitho} aria-pressed={litho} aria-label="Litho light filter">{"\u2728"}</button>
-              <span className={litho ? "is-live" : ""}>{t("litho")}</span>
-            </div>
-          )}
         </div>
       ) : (
         <div className="voice-controls vr-join-dock">
@@ -3872,10 +4028,8 @@ function HomeStylesInner() {
       .vr-person.has-video.is-speaking .online-person-avatar { box-shadow: 0 0 0 4px #34d399, 0 0 28px rgba(52, 211, 153, 0.6); }
       .vr-flag-chip { position: absolute; top: -2px; left: -4px; width: 20px; height: 14px; object-fit: cover; border-radius: 3px; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55); pointer-events: none; }
       .vr-person.has-video .vr-flag-chip { top: 2px; left: 2px; width: 24px; height: 17px; }
-      .online-voice-page.vr-full .vr-ctl .vr-cam-btn,
-      .online-voice-page.vr-full .vr-ctl .vr-litho-btn { display: grid; place-items: center; width: 48px; height: 48px; margin-top: 6px; padding: 0; border: 1px solid rgba(255, 255, 255, 0.22); border-radius: 50%; color: #fff; background: rgba(34, 44, 62, 0.92); font-size: 20px; cursor: pointer; }
+      .online-voice-page.vr-full .vr-ctl .vr-cam-btn { display: grid; place-items: center; width: 48px; height: 48px; margin-top: 6px; padding: 0; border: 1px solid rgba(255, 255, 255, 0.22); border-radius: 50%; color: #fff; background: rgba(34, 44, 62, 0.92); font-size: 20px; cursor: pointer; }
       .online-voice-page.vr-full .vr-ctl .vr-cam-btn.is-on { border-color: transparent; background: linear-gradient(145deg, #3b82f6, #1d4ed8); box-shadow: 0 0 0 5px rgba(59, 130, 246, 0.25); }
-      .online-voice-page.vr-full .vr-ctl .vr-litho-btn.is-on { border-color: transparent; background: linear-gradient(145deg, #fbbf24, #f472b6); box-shadow: 0 0 0 5px rgba(251, 191, 36, 0.22); }
       .online-voice-page.vr-full .vr-ctl .vr-cam-btn:disabled { opacity: 0.5; cursor: not-allowed; }
       .online-voice-page.vr-full .voice-controls { gap: 18px; }
       /* Reactions float up from the person who sent them */
