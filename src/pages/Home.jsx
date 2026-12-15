@@ -32,6 +32,7 @@ const GWAMO_TEXT = {
   en: {
     tab_online: "Online", tab_friends: "Friends", close: "Close", view_hide: "Hide", view_show: "Show",
     camera: "Camera", camera_on: "Camera on", camera_opening: "Opening\u2026",
+    mic_silent: "Your mic is on but Gwamo hears no sound. Pick the microphone you speak into:", mic_silent_hint: "Also check the computer's mic is not muted.", mic_dismiss: "It works",
     tagline: "Talk. Connect. Make friends.",
     menu_about: "About Gwamo", menu_help: "Help", menu_privacy: "Privacy policy", menu_language: "Language",
     live: "LIVE", opening_soon_caps: "OPENING SOON", opening_soon: "Opening soon",
@@ -64,6 +65,7 @@ const GWAMO_TEXT = {
   rw: {
     tab_online: "Inama", tab_friends: "Inshuti", close: "Funga", view_hide: "Hisha", view_show: "Erekana",
     camera: "Kamera", camera_on: "Kamera iriho", camera_opening: "Irafunguka\u2026",
+    mic_silent: "Mikoro irafunguye ariko Gwamo ntiyumva ijwi. Hitamo mikoro uvugiramo:", mic_silent_hint: "Reba kandi ko mikoro ya mudasobwa idafunze.", mic_dismiss: "Irakora",
     tagline: "Ganira. Menyana. Gira inshuti.",
     menu_about: "Ibyerekeye Gwamo", menu_help: "Ubufasha", menu_privacy: "Ibanga ry'amakuru", menu_language: "Ururimi",
     live: "IKIGANIRO KIRI KUBA", opening_soon_caps: "BIRAZA VUBA", opening_soon: "Biraza vuba",
@@ -579,6 +581,10 @@ class VoiceActivityMeter {
       if (!this.timer) this.timer = setInterval(() => this.tick(), 60);
     } catch (e) { /* this browser can't meter this track; the server signal is used */ }
   }
+  level(id) {
+    const it = this.items.get(id);
+    return it ? it.rms || 0 : null;
+  }
   remove(id) {
     const it = this.items.get(id);
     if (!it) return;
@@ -601,6 +607,7 @@ class VoiceActivityMeter {
       for (let i = 0; i < it.buf.length; i += 2) s += it.buf[i] * it.buf[i];
       const rms = Math.sqrt(s / (it.buf.length / 2));
       it.floor = rms < it.floor ? rms : it.floor + (rms - it.floor) * 0.002; // slow background-noise level
+      it.rms = rms;
       if (rms > Math.max(0.018, it.floor * 3)) loud = true;
     }
     const now = Date.now();
@@ -1349,6 +1356,11 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
   const [joinedRoom, setJoinedRoom] = useState(null);
   const [roomSheetOpen, setRoomSheetOpen] = useState(false);
   const [micLocked, setMicLocked] = useState(false); // an admin stopped this visitor from talking
+  // Silent-mic helper: if the mic is on but no sound arrives for a while (usually a computer using the wrong
+  // default microphone), offer the list of microphones once. It never shows while the mic works.
+  const [micSilent, setMicSilent] = useState(false);
+  const [micDevices, setMicDevices] = useState([]);
+  const micDismissedRef = useRef(false);
   const [ytQuiet, setYtQuiet] = useState(false);
   const [userPaused, setUserPaused] = useState(false); // this viewer paused the media with the controls
   const ytApiRef = useRef(null);
@@ -1549,9 +1561,6 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
           if (track.kind !== Track.Kind.Audio) return;
           syncPeople();
           if (roomRef.current) return; // joined in this tab: the hear-only line must never play anything
-          // The same person talking from another phone/computer: don't play their own voice back to them.
-          const mine = String(voiceReadJson(VOICE_PROFILE_KEY)?.username || "").trim().toLowerCase();
-          if (mine && String(participant?.name || "").trim().toLowerCase() === mine) return;
           const el = track.attach();
           el.muted = voiceOtherTabLive();
           if (listenHostRef.current) listenHostRef.current.appendChild(el);
@@ -1801,6 +1810,47 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
       teardown();
       setPhase("entry");
       setFormError(e?.message || "Could not join the conversation. Check your connection and try again.");
+    }
+  };
+
+  const micOnNow = phase === "live" && !muted && !micLocked;
+  useEffect(() => {
+    const room = roomRef.current;
+    if (!micOnNow || micDismissedRef.current) { if (!micOnNow) setMicSilent(false); return undefined; }
+    let loudest = 0;
+    let checks = 0;
+    const timer = setInterval(() => {
+      const lvl = meterRef.current?.level("local-mic");
+      const pub = room?.localParticipant?.getTrackPublication?.("microphone");
+      const mst = pub?.track?.mediaStreamTrack;
+      if (mst && mst.readyState === "ended") { setMicSilent(true); return; }
+      if (lvl === null || lvl === undefined) return; // can't measure on this browser
+      loudest = Math.max(loudest, lvl);
+      checks += 1;
+      if (loudest > 0.003) { setMicSilent(false); loudest = 0; checks = 0; return; }
+      if (checks >= 16) setMicSilent(true); // about 8 seconds of total silence
+    }, 500);
+    return () => clearInterval(timer);
+  }, [micOnNow]);
+  useEffect(() => {
+    if (!micSilent) return;
+    navigator.mediaDevices?.enumerateDevices?.()
+      .then((list) => setMicDevices(list.filter((d) => d.kind === "audioinput" && d.deviceId)))
+      .catch(() => setMicDevices([]));
+  }, [micSilent]);
+  const pickMicDevice = async (deviceId) => {
+    const room = roomRef.current;
+    if (!room) return;
+    try {
+      await room.switchActiveDevice("audioinput", deviceId);
+      // the meter follows the new microphone
+      meterRef.current?.remove("local-mic");
+      const pub = room.localParticipant.getTrackPublication?.("microphone");
+      if (pub?.track?.mediaStreamTrack) meter().add("local-mic", pub.track.mediaStreamTrack);
+      setMicSilent(false);
+      setRoomError("");
+    } catch (e) {
+      setRoomError(voiceMicMessage(e));
     }
   };
 
@@ -2113,6 +2163,18 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
           </button>
         )}
         {roomError && <div className="voice-banner is-warn" role="alert">{roomError}</div>}
+        {live && micSilent && (
+          <div className="voice-banner is-warn vr-mic-silent" role="alert">
+            <span>{"\u{1F399}\uFE0F"} {t("mic_silent")}</span>
+            <div className="vr-mic-list">
+              {micDevices.map((d, i) => (
+                <button type="button" key={d.deviceId} onClick={() => pickMicDevice(d.deviceId)}>{d.label || `Microphone ${i + 1}`}</button>
+              ))}
+            </div>
+            <small>{t("mic_silent_hint")}</small>
+            <button type="button" className="vr-mic-ok" onClick={() => { micDismissedRef.current = true; setMicSilent(false); }}>{t("mic_dismiss")}</button>
+          </div>
+        )}
       </div>
 
       <div className="vr-field">
@@ -3923,6 +3985,11 @@ function HomeStylesInner() {
       .online-voice-page.vr-full.is-clean .vr-react-bar { opacity: 0; visibility: hidden; pointer-events: none; }
       @media (prefers-reduced-motion: reduce) { .vr-react { animation-duration: 1.2s; } }
       .bottom-nav-item .bottom-nav-tv { font-size: 18px; }
+      .vr-mic-silent { flex-direction: column; align-items: stretch; gap: 8px; }
+      .vr-mic-list { display: flex; flex-direction: column; gap: 6px; }
+      .vr-mic-list button, .vr-mic-silent .vr-mic-ok { min-height: 38px; padding: 6px 12px; border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 12px; color: #fff; background: rgba(255, 255, 255, 0.08); font: inherit; font-size: 13px; font-weight: 700; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+      .vr-mic-silent .vr-mic-ok { align-self: flex-end; text-align: center; color: #1b1303; background: #ffb938; border-color: transparent; }
+      .vr-mic-silent small { color: #ffe3a3; font-size: 12px; }
 
       /* Eye button: hide everything over the media except LIVE and Online */
       .online-voice-page.vr-full .vr-shade, .online-voice-page.vr-full .vr-field, .online-voice-page.vr-full .vr-notices,
