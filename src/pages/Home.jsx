@@ -412,7 +412,7 @@ function voiceSortRooms(rooms) {
 const VOICE_VISITOR_KEY = "gwamo-voice-visitor";
 // Shared music/video playlist (managed with the Romantic Stories PIN). Media is silenced while anyone speaks.
 const VOICE_MEDIA_LEVEL = 0.85;
-const VOICE_DUCK_RESTORE_MS = 150; // media comes back almost at once when talking stops
+const VOICE_DUCK_RESTORE_MS = 100; // the detector already waits 0.8 s for the end of talking
 const VOICE_UPLOAD_PIECE = 20 * 1024 * 1024; // big files go up in 20 MB pieces, so any size works
 const VOICE_MAX_PHOTO_BYTES = 5 * 1024 * 1024;
 
@@ -544,16 +544,26 @@ function voiceCameraMessage(err) {
   return "The camera could not be started.";
 }
 
-// ---- Who is talking, measured on this phone (instant) ----
-// Listens to each voice track with a tiny Web Audio meter, so the background media goes quiet the moment
-// someone starts talking and comes back as soon as they stop, without waiting for the server.
+// ---- Who is talking, measured on this phone ----
+// Decides "someone is talking" the way a person hears it, so the background media never guesses:
+// - only the voice band (about 250-3500 Hz) is measured, so drums and bass in music don't count;
+// - a voice has to last about 0.3 s before the media goes quiet, so a cough, a click or a
+//   tap on the phone never pauses it;
+// - the media stays quiet through the short gaps between words, and comes back 0.7 s after the voice ends;
+// - each line learns its own steady background level (a fan, or music leaking from someone's speaker) within
+//   a few seconds, so steady sound never counts as talking;
+// - my own microphone is not used here, so my media can't hear itself through my mic and pause itself.
+const VAD_TICK_MS = 50;
+const VAD_WINDOW = 8;       // look at the last 8 readings (0.4 s)
+const VAD_NEEDED = 6;       // 6 of them must be voice (about 0.3 s of real talking)
+const VAD_RELEASE_MS = 700; // quiet this long = the person has finished
 class VoiceActivityMeter {
   constructor(onChange) {
     this.onChange = onChange;
     this.items = new Map();
     this.ctx = null;
     this.timer = null;
-    this.lastLoud = 0;
+    this.lastVoice = 0;
     this.state = { speaking: false, working: false };
   }
   ensure() {
@@ -572,11 +582,18 @@ class VoiceActivityMeter {
     if (!id || !mst || this.items.has(id) || !this.ensure()) return;
     try {
       const src = this.ctx.createMediaStreamSource(new MediaStream([mst]));
+      // two high-pass steps remove bass and drums strongly; a low-pass removes cymbals and hiss
+      const hp = this.ctx.createBiquadFilter();
+      hp.type = "highpass"; hp.frequency.value = 280;
+      const hp2 = this.ctx.createBiquadFilter();
+      hp2.type = "highpass"; hp2.frequency.value = 280;
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = "lowpass"; lp.frequency.value = 3400;
       const an = this.ctx.createAnalyser();
-      an.fftSize = 512;
-      src.connect(an);
-      this.items.set(id, { src, an, buf: new Float32Array(an.fftSize), floor: 0.01 });
-      if (!this.timer) this.timer = setInterval(() => this.tick(), 60);
+      an.fftSize = 1024;
+      src.connect(hp); hp.connect(hp2); hp2.connect(lp); lp.connect(an);
+      this.items.set(id, { src, an, buf: new Float32Array(an.fftSize), floor: 0.004, hist: [] });
+      if (!this.timer) this.timer = setInterval(() => this.tick(), VAD_TICK_MS);
     } catch (e) { /* this browser can't meter this track; the server signal is used */ }
   }
   remove(id) {
@@ -591,21 +608,30 @@ class VoiceActivityMeter {
     this.items.clear();
     clearInterval(this.timer);
     this.timer = null;
+    this.lastVoice = 0;
     this.emit(false, false);
   }
   tick() {
-    let loud = false;
+    let started = false;
+    let anyLoud = false;
     for (const it of this.items.values()) {
       it.an.getFloatTimeDomainData(it.buf);
       let s = 0;
       for (let i = 0; i < it.buf.length; i += 2) s += it.buf[i] * it.buf[i];
       const rms = Math.sqrt(s / (it.buf.length / 2));
-      it.floor = rms < it.floor ? rms : it.floor + (rms - it.floor) * 0.002; // slow background-noise level
-      if (rms > Math.max(0.018, it.floor * 3)) loud = true;
+      const loud = rms > Math.max(0.012, it.floor * 3);
+      // background level: drops quickly in silences, rises within about 3 s under steady sound
+      it.floor += (rms - it.floor) * (rms < it.floor ? 0.3 : loud ? 0.009 : 0.03);
+      it.hist.push(loud);
+      if (it.hist.length > VAD_WINDOW) it.hist.shift();
+      if (loud) anyLoud = true;
+      if (it.hist.filter(Boolean).length >= VAD_NEEDED) started = true;
     }
     const now = Date.now();
-    if (loud) this.lastLoud = now;
-    this.emit(loud || now - this.lastLoud < 220, this.ctx?.state === "running");
+    // Start only on real talking; once talking, any voice reading keeps it going (gaps between words).
+    if (started || (this.state.speaking && anyLoud)) this.lastVoice = now;
+    const speaking = this.lastVoice > 0 && now - this.lastVoice < VAD_RELEASE_MS;
+    this.emit(speaking, this.ctx?.state === "running");
   }
   emit(speaking, working) {
     if (speaking === this.state.speaking && working === this.state.working) return;
@@ -1668,11 +1694,7 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
       .on(RoomEvent.TrackUnmuted, sync)
       .on(RoomEvent.TrackPublished, sync)
       .on(RoomEvent.TrackUnpublished, sync)
-      .on(RoomEvent.LocalTrackPublished, (pub) => {
-        // My own voice also quiets the media at once (and keeps it out of my microphone).
-        if (pub?.kind === Track.Kind.Audio || pub?.source === "microphone") meter().add("local-mic", pub.track?.mediaStreamTrack);
-        sync();
-      })
+      .on(RoomEvent.LocalTrackPublished, sync)
       .on(RoomEvent.LocalTrackUnpublished, sync)
       .on(RoomEvent.ActiveSpeakersChanged, sync)
       .on(RoomEvent.TrackSubscribed, (track) => {
