@@ -880,7 +880,68 @@ function vrSlots(n, keys) {
   });
 }
 
-function VoicePeople({ people, live, onZoom }) {
+// Each person gets their own neon colour for their message cards.
+const VR_NEON = [
+  ["#22d3ee", "rgba(34, 211, 238, 0.55)"],
+  ["#f472b6", "rgba(244, 114, 182, 0.55)"],
+  ["#a3e635", "rgba(163, 230, 53, 0.55)"],
+  ["#fbbf24", "rgba(251, 191, 36, 0.55)"],
+  ["#a78bfa", "rgba(167, 139, 250, 0.55)"],
+  ["#fb7185", "rgba(251, 113, 133, 0.55)"],
+];
+function vrNeon(id) {
+  const [c, g] = VR_NEON[vrHash(String(id || "x")) % VR_NEON.length];
+  return { "--neon": c, "--neon-glow": g };
+}
+function vrCountryName(flag) {
+  const code = flagCodeFromEmoji(flag);
+  if (!code) return "";
+  try { return new Intl.DisplayNames([document.documentElement.lang || "en"], { type: "region" }).of(code.toUpperCase()) || ""; } catch (e) { return code.toUpperCase(); }
+}
+
+// Tapping a message card opens it like a business card: photo or video, flag, country, name and the message.
+function VoiceBusinessCard({ card, onClose }) {
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  const code = flagCodeFromEmoji(card.flag);
+  const country = vrCountryName(card.flag);
+  return (
+    <VoicePortal>
+      <div className="vr-bcard-backdrop" role="dialog" aria-modal="true" aria-label={`Message from ${card.name}`} onClick={onClose}>
+        <div className="vr-bcard" style={vrNeon(card.pid)} onClick={(e) => e.stopPropagation()}>
+          <div className="vr-bcard-top">
+            <div className="vr-bcard-photo">
+              {card.avatarVideo && !voiceLiteDevice()
+                ? <VoiceAvatarVideo src={card.avatarVideo} poster={card.avatar} />
+                : card.avatar ? <img src={card.avatar} alt="" /> : <RoundFlag className="voice-flag-avatar" flag={card.flag || "\u{1F30D}"} />}
+            </div>
+            <div className="vr-bcard-id">
+              <strong>{card.name}</strong>
+              {(code || country) && (
+                <span className="vr-bcard-country">
+                  {code && <img src={`https://flagcdn.com/w40/${code}.png`} alt="" />}
+                  {country}
+                </span>
+              )}
+              <small>Gwamo {"\u00b7"} Intel</small>
+            </div>
+          </div>
+          <p className="vr-bcard-msg">{card.text}</p>
+          <div className="vr-bcard-foot">
+            <span>gwamo.com</span>
+            <span>{new Date(card.at || Date.now()).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
+          </div>
+          <button type="button" className="vr-bcard-close" aria-label="Close" onClick={onClose}>{"\u00d7"}</button>
+        </div>
+      </div>
+    </VoicePortal>
+  );
+}
+
+function VoicePeople({ people, live, onZoom, messages = {}, onOpenCard }) {
   const hostRef = useRef(null);
   const [box, setBox] = useState({ w: 360, h: 300 });
   useEffect(() => {
@@ -928,6 +989,13 @@ function VoicePeople({ people, live, onZoom }) {
                 )}
               </div>
               <span className="vr-name">{p.name}{p.isLocal ? " (you)" : ""}</span>
+              {messages[p.id] && (
+                <button type="button" key={messages[p.id].id}
+                  className={`vr-msg-card${!grid && slots[i] ? (slots[i].x < 32 ? " is-left" : slots[i].x > 68 ? " is-right" : "") : ""}`} style={vrNeon(p.id)}
+                  onClick={(e) => { e.stopPropagation(); if (onOpenCard) onOpenCard(p, messages[p.id]); }} aria-label={`Message from ${p.name}: ${messages[p.id].text}`}>
+                  <span className="vr-msg-text">{messages[p.id].text}</span>
+                </button>
+              )}
             </div>
           </div>
         );
@@ -1485,6 +1553,7 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
   const [chatOpen, setChatOpen] = useState(false);
   const [chatText, setChatText] = useState("");
   const lastChatRef = useRef(0);
+  const [card, setCard] = useState(null); // the business card that is open
   const audioHostRef = useRef(null);
   const leavingRef = useRef(false);
   const sessionRef = useRef(null);
@@ -1604,7 +1673,7 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
     const clean = String(text || "").replace(/\s+/g, " ").trim().slice(0, VOICE_CHAT_MAX);
     if (!clean) return;
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    setChat((list) => [...list.slice(-(VOICE_CHAT_KEEP - 1)), { id, ...from, text: clean }]);
+    setChat((list) => [...list.slice(-(VOICE_CHAT_KEEP - 1)), { id, ...from, text: clean, at: Date.now() }]);
     setTimeout(() => setChat((list) => list.filter((m) => m.id !== id)), VOICE_CHAT_SHOW_MS);
   }, []);
   const onReactionData = useCallback((payload, participant, kind, topic) => {
@@ -2120,6 +2189,11 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
   const showWelcomeBack = phase !== "live" && !editing && hasSaved;
 
   const people = live ? participants : (listening && listenPeople ? listenPeople : roomInfo.participants);
+  const latestByPerson = useMemo(() => {
+    const map = {};
+    for (const m of chat) if (m.pid) map[m.pid] = m;
+    return map;
+  }, [chat]);
   const roomFromList = rooms.find((r) => r.slug === roomSlug);
   const currentRoom = roomFromList || voiceRoomLabel((joinedRoom && joinedRoom.slug === roomSlug ? joinedRoom : null) || (roomSlug === "general" ? VOICE_FALLBACK_ROOM : { ...VOICE_FALLBACK_ROOM, slug: roomSlug, name: roomSlug }), roomLang);
   const roomLabel = `${currentRoom.emoji ? `${currentRoom.emoji} ` : ""}${currentRoom.name}`;
@@ -2256,7 +2330,8 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
       </div>
 
       <div className="vr-field">
-        <VoicePeople people={people} live={live || (listening && Boolean(listenPeople))} onZoom={setZoom} />
+        <VoicePeople people={people} live={live || (listening && Boolean(listenPeople))} onZoom={setZoom} messages={latestByPerson}
+          onOpenCard={(p, m) => setCard({ pid: p.id, name: p.name, flag: p.flag, avatar: p.avatar, avatarVideo: p.avatarVideo || p.video || "", text: m.text, at: m.at })} />
       </div>
 
 
@@ -2297,18 +2372,7 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
       <div ref={audioHostRef} className="voice-audio-host" aria-hidden="true"></div>
       <div ref={listenHostRef} className="voice-audio-host" aria-hidden="true"></div>
 
-      {chat.length > 0 && (
-        <div className="vr-chat" aria-live="polite" aria-label="Live messages">
-          {chat.map((m) => (
-            <div key={m.id} className={`vr-chat-line${m.mine ? " is-mine" : ""}`}>
-              <span className="vr-chat-avatar">
-                {m.avatar ? <img src={m.avatar} alt="" loading="lazy" /> : <RoundFlag className="voice-flag-avatar" flag={m.flag || "\u{1F30D}"} />}
-              </span>
-              <span className="vr-chat-body"><b>{m.name}</b> {m.text}</span>
-            </div>
-          ))}
-        </div>
-      )}
+      <div className="vr-sr" aria-live="polite">{chat.length ? `${chat[chat.length - 1].name}: ${chat[chat.length - 1].text}` : ""}</div>
       {live && chatOpen && (
         <form className="vr-chat-input" onSubmit={sendChat}>
           <input type="text" value={chatText} maxLength={VOICE_CHAT_MAX} onChange={(e) => setChatText(e.target.value)} placeholder={t("chat_placeholder")} autoFocus enterKeyHint="send" aria-label={t("chat_placeholder")} />
@@ -2360,6 +2424,7 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
           onPick={pickRoom} onClose={() => setRoomSheetOpen(false)} />
       )}
       {zoom && <VoiceZoom zoom={zoom} onClose={() => setZoom(null)} />}
+      {card && <VoiceBusinessCard card={card} onClose={() => setCard(null)} />}
     </section>
   );
 }
@@ -4086,6 +4151,47 @@ function HomeStylesInner() {
       .vr-avatar-video { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 50%; pointer-events: none; }
       .online-person-avatar.has-avatar-video { background: #000 !important; }
       .voice-zoom-video { width: min(92vw, 560px); max-width: 100%; max-height: 80svh; border-radius: 14px; background: #000; }
+      /* ===== Messages: neon plastic cards under each badge ===== */
+      .vr-float { position: relative; }
+      .vr-msg-card { position: absolute; top: calc(100% + 6px); left: 50%; z-index: 5; display: block; width: max-content; max-width: 160px; padding: 7px 11px 8px; border: 1.5px solid var(--neon); border-radius: 13px; color: #fff; cursor: pointer; pointer-events: auto;
+        background: linear-gradient(160deg, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0.07) 42%, rgba(255, 255, 255, 0.02) 60%, rgba(255, 255, 255, 0.14) 100%), rgba(6, 12, 28, 0.62);
+        box-shadow: 0 0 8px var(--neon-glow), 0 0 22px var(--neon-glow), inset 0 1px 0 rgba(255, 255, 255, 0.45), inset 0 -6px 12px rgba(0, 0, 0, 0.25), 0 8px 18px rgba(0, 0, 0, 0.45);
+        -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+        font: inherit; font-size: 12.5px; font-weight: 700; line-height: 1.3; text-align: center; text-shadow: 0 0 6px var(--neon-glow);
+        --mx: -50%; --ax: 50%; transform: translateX(var(--mx)); animation: vr-msg-in 380ms cubic-bezier(.2, 1.4, .4, 1) both, vr-msg-float 3.2s ease-in-out 380ms infinite, vr-msg-out 600ms ease-in 13.4s forwards; }
+      .vr-msg-card::before { content: ""; position: absolute; top: -7px; left: var(--ax); width: 10px; height: 10px; border-left: 1.5px solid var(--neon); border-top: 1.5px solid var(--neon); background: rgba(40, 50, 72, 0.9); transform: translateX(-50%) rotate(45deg); }
+      .vr-msg-card::after { content: ""; position: absolute; top: 3px; left: 10%; right: 10%; height: 38%; border-radius: 10px 10px 40% 40%; background: linear-gradient(to bottom, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0)); pointer-events: none; }
+      .vr-msg-text { position: relative; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+      @keyframes vr-msg-in { from { opacity: 0; transform: translateX(var(--mx)) translateY(10px) scale(0.7); } to { opacity: 1; transform: translateX(var(--mx)); } }
+      @keyframes vr-msg-float { 0%, 100% { transform: translateX(var(--mx)) translateY(0); box-shadow: 0 0 8px var(--neon-glow), 0 0 22px var(--neon-glow), inset 0 1px 0 rgba(255, 255, 255, 0.45), inset 0 -6px 12px rgba(0, 0, 0, 0.25), 0 8px 18px rgba(0, 0, 0, 0.45); }
+        50% { transform: translateX(var(--mx)) translateY(-3px); box-shadow: 0 0 12px var(--neon), 0 0 30px var(--neon-glow), inset 0 1px 0 rgba(255, 255, 255, 0.45), inset 0 -6px 12px rgba(0, 0, 0, 0.25), 0 10px 20px rgba(0, 0, 0, 0.45); } }
+      @keyframes vr-msg-out { to { opacity: 0; visibility: hidden; } }
+      .vr-people.is-still .vr-msg-card { top: calc(100% + 2px); }
+      .vr-msg-card.is-left { --mx: -22%; --ax: 22%; }
+      .vr-msg-card.is-right { --mx: -78%; --ax: 78%; }
+      html.gw-lite .vr-msg-card { animation: vr-msg-in 300ms ease-out both, vr-msg-out 600ms ease-in 13.4s forwards; }
+      @media (prefers-reduced-motion: reduce) { .vr-msg-card { animation: vr-msg-out 600ms ease-in 13.4s forwards; } }
+      /* The business card */
+      .vr-bcard-backdrop { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 3200; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(2, 6, 18, 0.72); animation: vr-fade-in 180ms ease both; }
+      @keyframes vr-fade-in { from { opacity: 0; } to { opacity: 1; } }
+      .vr-bcard { position: relative; width: min(100%, 360px); padding: 18px 18px 14px; border: 2px solid var(--neon); border-radius: 18px; color: #fff; overflow: hidden;
+        background: linear-gradient(150deg, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.05) 40%, rgba(255, 255, 255, 0) 60%, rgba(255, 255, 255, 0.1) 100%), linear-gradient(160deg, #101a33, #070d1d);
+        box-shadow: 0 0 14px var(--neon-glow), 0 0 40px var(--neon-glow), inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 24px 60px rgba(0, 0, 0, 0.6);
+        animation: vr-bcard-in 340ms cubic-bezier(.2, 1.3, .4, 1) both; }
+      .vr-bcard::after { content: ""; position: absolute; top: -40%; left: -30%; width: 60%; height: 180%; background: linear-gradient(100deg, rgba(255, 255, 255, 0), rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0)); transform: rotate(18deg); pointer-events: none; }
+      @keyframes vr-bcard-in { from { opacity: 0; transform: scale(0.85) rotate(-2deg); } to { opacity: 1; transform: none; } }
+      .vr-bcard-top { display: flex; align-items: center; gap: 14px; }
+      .vr-bcard-photo { flex: 0 0 auto; width: 74px; height: 74px; overflow: hidden; border: 2px solid var(--neon); border-radius: 50%; background: #12202e; box-shadow: 0 0 12px var(--neon-glow); }
+      .vr-bcard-photo img, .vr-bcard-photo video, .vr-bcard-photo .voice-flag-avatar { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
+      .vr-bcard-id { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+      .vr-bcard-id strong { overflow: hidden; color: #fff; font-family: var(--font-display, inherit); font-size: 20px; font-weight: 800; line-height: 1.15; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 0 10px var(--neon-glow); }
+      .vr-bcard-country { display: inline-flex; align-items: center; gap: 6px; color: #dbe6f7; font-size: 13px; font-weight: 700; }
+      .vr-bcard-country img { width: 22px; height: 15px; object-fit: cover; border-radius: 3px; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5); }
+      .vr-bcard-id small { color: var(--neon); font-size: 10.5px; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase; }
+      .vr-bcard-msg { position: relative; margin: 16px 0 12px; padding: 12px 14px; border-left: 3px solid var(--neon); border-radius: 8px; color: #fff; background: rgba(255, 255, 255, 0.06); font-size: 16px; font-weight: 600; line-height: 1.45; overflow-wrap: anywhere; white-space: pre-wrap; }
+      .vr-bcard-foot { display: flex; justify-content: space-between; padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, 0.14); color: #9fb5d3; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+      .vr-bcard-close { position: absolute; top: 8px; right: 10px; width: 32px; height: 32px; border: 0; border-radius: 50%; color: #fff; background: rgba(255, 255, 255, 0.1); font-size: 20px; line-height: 1; cursor: pointer; }
+      @media (prefers-reduced-motion: reduce) { .vr-bcard, .vr-bcard-backdrop { animation: none; } }
       /* Live chat: newest at the bottom, older lines fade up, like a live stream */
       .vr-chat { position: relative; z-index: 9; flex: 0 1 auto; display: flex; flex-direction: column; gap: 6px; width: min(82%, 380px); max-height: 30vh; margin: 6px 12px 6px; overflow: hidden; pointer-events: none;
         -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 28px); mask-image: linear-gradient(to bottom, transparent 0, #000 28px); justify-content: flex-end; }
