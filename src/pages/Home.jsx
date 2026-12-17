@@ -45,7 +45,8 @@ const GWAMO_TEXT = {
     welcome_back_user: "Welcome back, {name}.", quick_join: "Quick join, no account needed.",
     welcome_back_name: "Welcome back, {name}", not_you: "Not you? Edit",
     phone: "Phone number", username: "Username", shown_to_others: "(shown to others)", your_name: "Your name",
-    profile_photo: "Profile photo", optional: "(optional)", looks_good: "Looks good.", no_photo: "No photo? Your country flag is used.",
+    profile_photo: "Photo or video", optional: "(optional)", looks_good: "Looks good.", no_photo: "A photo or a short video (15 s). None? Your country flag is used.",
+    chat_placeholder: "Write a message\u2026", chat_send: "Send", chat_join_first: "Connect now to write.",
     uploading: "Uploading\u2026", change: "Change", add: "Add", remove: "Remove",
     privacy_note: "Your phone number stays private. Others only see your username and photo or flag.",
     muted_note: "You join muted. Your microphone is only on when you tap the mic.",
@@ -77,7 +78,8 @@ const GWAMO_TEXT = {
     welcome_back_user: "Murakaza neza nanone, {name}.", quick_join: "Injira vuba, nta konti ikenewe.",
     welcome_back_name: "Murakaza neza nanone, {name}", not_you: "Si wowe? Hindura",
     phone: "Nimero ya telefoni", username: "Izina", shown_to_others: "(abandi bazaribona)", your_name: "Izina ryawe",
-    profile_photo: "Ifoto yawe", optional: "(si ngombwa)", looks_good: "Ni byiza.", no_photo: "Nta foto? Hazakoreshwa ibendera ry'igihugu cyawe.",
+    profile_photo: "Ifoto cyangwa video", optional: "(si ngombwa)", looks_good: "Ni byiza.", no_photo: "Ifoto cyangwa video ngufi (amasegonda 15). Nta na kimwe? Hazakoreshwa ibendera ry'igihugu cyawe.",
+    chat_placeholder: "Andika ubutumwa\u2026", chat_send: "Ohereza", chat_join_first: "Banza winjire kugira ngo wandike.",
     uploading: "Birimo koherezwa\u2026", change: "Hindura", add: "Ongeraho", remove: "Kuraho",
     privacy_note: "Nimero yawe ya telefoni ntigaragara. Abandi babona izina ryawe n'ifoto cyangwa ibendera gusa.",
     muted_note: "Winjira mikoro ifunze. Ifunguka gusa iyo ukanze kuri mikoro.",
@@ -687,6 +689,43 @@ async function voiceCleanPhoto(file) {
   }
 }
 
+// Reads a picked profile video: its length, and a still picture from it (used where video can't play).
+const VOICE_MAX_PROFILE_VIDEO_BYTES = 20 * 1024 * 1024;
+const VOICE_MAX_PROFILE_VIDEO_SECONDS = 15;
+function voiceVideoInfo(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const v = document.createElement("video");
+    v.muted = true;
+    v.playsInline = true;
+    v.preload = "auto";
+    let done = false;
+    const finish = (fn) => { if (done) return; done = true; clearTimeout(timer); fn(); };
+    const timer = setTimeout(() => finish(() => { URL.revokeObjectURL(url); reject(new Error("This video could not be read.")); }), 15000);
+    v.onerror = () => finish(() => { URL.revokeObjectURL(url); reject(new Error("This video could not be read on this phone.")); });
+    v.onloadedmetadata = () => { try { v.currentTime = Math.min(0.5, (v.duration || 1) / 2); } catch (e) { /* ignore */ } };
+    v.onseeked = () => finish(() => {
+      const duration = v.duration || 0;
+      const scale = Math.min(1, 480 / Math.max(v.videoWidth || 1, v.videoHeight || 1));
+      const c = document.createElement("canvas");
+      c.width = Math.max(1, Math.round((v.videoWidth || 1) * scale));
+      c.height = Math.max(1, Math.round((v.videoHeight || 1) * scale));
+      try { c.getContext("2d").drawImage(v, 0, 0, c.width, c.height); } catch (e) { /* ignore */ }
+      c.toBlob((blob) => {
+        URL.revokeObjectURL(url);
+        resolve({ duration, poster: blob ? new File([blob], "badge.jpg", { type: "image/jpeg" }) : null });
+      }, "image/jpeg", 0.88);
+    });
+    v.src = url;
+  });
+}
+
+// A short looping profile video in the round badge (muted). Low-memory phones show its still picture.
+function VoiceAvatarVideo({ src, poster, onFail }) {
+  return <video className="vr-avatar-video" src={src} poster={poster || undefined} autoPlay muted loop playsInline preload="metadata"
+    disablePictureInPicture controlsList="nodownload noplaybackrate" draggable={false} onContextMenu={(e) => e.preventDefault()} onError={onFail} />;
+}
+
 // A live camera picture inside a round bubble.
 function VoiceVideo({ track, mirror }) {
   const ref = useRef(null);
@@ -726,6 +765,9 @@ function VoiceVideo({ track, mirror }) {
     style={{ filter: `brightness(${gain}) contrast(1.06) saturate(1.06)` }} />;
 }
 
+const VOICE_CHAT_MAX = 200;       // characters per message
+const VOICE_CHAT_KEEP = 6;        // messages on screen at once
+const VOICE_CHAT_SHOW_MS = 14000; // each message stays this long
 const VOICE_REACTIONS = ["\u2764\uFE0F", "\u{1F602}", "\u{1F44F}", "\u{1F525}", "\u{1F44B}"];
 
 function voiceSnapshot(room, fallbackProfile) {
@@ -739,18 +781,33 @@ function voiceSnapshot(room, fallbackProfile) {
       speaking: Boolean(p.isSpeaking),
       muted: !p.isMicrophoneEnabled,
       videoTrack: voiceCameraTrack(p),
+      avatarVideo: m.v || (isLocal ? fallbackProfile?.video : "") || "",
       isLocal
     };
   };
   return [make(room.localParticipant, true), ...Array.from(room.remoteParticipants.values()).map((p) => make(p, false))];
 }
 
-function VoiceAvatar({ avatar, flag, size = 60, label = "", onZoom, videoTrack = null, mirror = false }) {
+function VoiceAvatar({ avatar, flag, size = 60, label = "", onZoom, videoTrack = null, mirror = false, avatarVideo = "", playVideo = true }) {
   const [broken, setBroken] = useState(false);
+  const [videoBroken, setVideoBroken] = useState(false);
   useEffect(() => { setBroken(false); }, [avatar]);
+  useEffect(() => { setVideoBroken(false); }, [avatarVideo]);
   const style = { width: size, height: size, fontSize: Math.round(size * 0.5) };
   if (videoTrack) {
     return <span className="online-person-avatar has-video" style={style} aria-label={label || undefined}><VoiceVideo track={videoTrack} mirror={mirror} /></span>;
+  }
+  if (avatarVideo && playVideo && !videoBroken) {
+    const inner = <VoiceAvatarVideo src={avatarVideo} poster={avatar} onFail={() => setVideoBroken(true)} />;
+    if (onZoom) {
+      return (
+        <button type="button" className="online-person-avatar is-zoomable has-avatar-video" style={style} aria-label={`View ${label || "profile"} video`}
+          onClick={(e) => { e.stopPropagation(); onZoom({ src: avatarVideo, poster: avatar, video: true, name: label }); }}>
+          {inner}
+        </button>
+      );
+    }
+    return <span className="online-person-avatar has-avatar-video" style={style} aria-label={label || undefined}>{inner}</span>;
   }
   const showImage = Boolean(avatar) && !broken;
   const inner = showImage
@@ -783,7 +840,10 @@ function VoiceZoom({ zoom, onClose }) {
     <VoicePortal>
       <div className="voice-zoom" role="dialog" aria-modal="true" aria-label={`${zoom.name || "Visitor"} photo`} onClick={onClose}>
         <button type="button" className="voice-zoom-close" aria-label="Close photo" onClick={onClose}>{"\u00d7"}</button>
-        <img src={zoom.src} alt={`${zoom.name || "Visitor"} full photo`} onClick={(e) => e.stopPropagation()} />
+        {zoom.video
+          ? <video src={zoom.src} poster={zoom.poster || undefined} autoPlay loop playsInline controls controlsList="nodownload noplaybackrate" disablePictureInPicture
+              onContextMenu={(e) => e.preventDefault()} onClick={(e) => e.stopPropagation()} className="voice-zoom-video" />
+          : <img src={zoom.src} alt={`${zoom.name || "Visitor"} full photo`} onClick={(e) => e.stopPropagation()} />}
         {zoom.name && <span className="voice-zoom-name">{zoom.name}</span>}
       </div>
     </VoicePortal>
@@ -854,8 +914,9 @@ function VoicePeople({ people, live, onZoom }) {
             style={p.videoTrack ? { ...(pos || {}), "--vr-size": `${Math.round(px * (grid ? 1.25 : 1.6))}px` } : pos}>
             <div className="vr-float">
               <div className="vr-avatar-wrap">
-                <VoiceAvatar avatar={p.avatar} flag={p.flag} size={p.videoTrack ? Math.round(px * (grid ? 1.25 : 1.6)) : px} label={p.name} onZoom={onZoom} videoTrack={p.videoTrack} mirror={p.isLocal} />
-                {(p.avatar || p.videoTrack) && flagCodeFromEmoji(p.flag) && (
+                <VoiceAvatar avatar={p.avatar} flag={p.flag} size={p.videoTrack ? Math.round(px * (grid ? 1.25 : 1.6)) : px} label={p.name} onZoom={onZoom} videoTrack={p.videoTrack} mirror={p.isLocal}
+                  avatarVideo={p.avatarVideo || p.video || ""} playVideo={!voiceLiteDevice() && n <= 12} />
+                {(p.avatar || p.videoTrack || p.avatarVideo || p.video) && flagCodeFromEmoji(p.flag) && (
                   <img className="vr-flag-chip" src={`https://flagcdn.com/w40/${flagCodeFromEmoji(p.flag)}.png`} alt="" draggable={false} />
                 )}
                 {live && (
@@ -1347,6 +1408,8 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
   const [username, setUsername] = useState(saved?.username || "");
   const [photoUrl, setPhotoUrl] = useState(saved?.photoUrl || "");
   const [photoPreview, setPhotoPreview] = useState(saved?.photoUrl || "");
+  const [videoUrl, setVideoUrl] = useState(saved?.videoUrl || "");
+  const [videoPreview, setVideoPreview] = useState(saved?.videoUrl || "");
   const [photoBusy, setPhotoBusy] = useState(false);
   const [formError, setFormError] = useState("");
   const [roomError, setRoomError] = useState("");
@@ -1417,6 +1480,11 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
   const voicePageRef = useRef(null);
   const lastReactRef = useRef(0);
   const [floats, setFloats] = useState([]);
+  // Live chat (messages on screen, real time, nothing stored)
+  const [chat, setChat] = useState([]);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatText, setChatText] = useState("");
+  const lastChatRef = useRef(0);
   const audioHostRef = useRef(null);
   const leavingRef = useRef(false);
   const sessionRef = useRef(null);
@@ -1531,13 +1599,25 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
     setFloats((list) => [...list.slice(-24), { id, emoji, x, y, dx: Math.round(Math.random() * 50 - 25) }]);
     setTimeout(() => setFloats((list) => list.filter((r) => r.id !== id)), 2500);
   }, []);
+  // A chat line appears on everyone's screen and fades away after a while (the last few stay visible).
+  const addChat = useCallback((from, text) => {
+    const clean = String(text || "").replace(/\s+/g, " ").trim().slice(0, VOICE_CHAT_MAX);
+    if (!clean) return;
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    setChat((list) => [...list.slice(-(VOICE_CHAT_KEEP - 1)), { id, ...from, text: clean }]);
+    setTimeout(() => setChat((list) => list.filter((m) => m.id !== id)), VOICE_CHAT_SHOW_MS);
+  }, []);
   const onReactionData = useCallback((payload, participant, kind, topic) => {
-    if (topic && topic !== "react") return;
+    if (topic && topic !== "react" && topic !== "chat") return;
     try {
       const msg = JSON.parse(new TextDecoder().decode(payload));
       if (msg && msg.t === "r") showReaction(participant?.identity || "", String(msg.e || ""));
-    } catch (e) { /* not a reaction */ }
-  }, [showReaction]);
+      if (msg && msg.t === "m") {
+        const m = voiceParseMeta(participant?.metadata);
+        addChat({ pid: participant?.identity || "", name: participant?.name || m.u || "Guest", flag: m.f || "", avatar: m.a || "" }, msg.x);
+      }
+    } catch (e) { /* not ours */ }
+  }, [showReaction, addChat]);
 
   const stopListening = useCallback(() => {
     listenGenRef.current += 1;
@@ -1661,7 +1741,7 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
     const res = await fetch(`${API_URL}/api/voice/join`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ phone: s.phone, username: s.username, photo_url: s.photoUrl || "", visitor_token: voiceReadVisitor(), room: roomSlugRef.current })
+      body: JSON.stringify({ phone: s.phone, username: s.username, photo_url: s.photoUrl || "", video_url: s.videoUrl || "", visitor_token: voiceReadVisitor(), room: roomSlugRef.current })
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data.success) {
@@ -1670,7 +1750,7 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
       throw err;
     }
     voiceWriteVisitor(data.visitor_token);
-    profileRef.current = { username: data.profile.username, flag: data.profile.flag, avatar: data.profile.avatar };
+    profileRef.current = { username: data.profile.username, flag: data.profile.flag, avatar: data.profile.avatar, video: data.profile.video || "" };
     if (data.room_info) setJoinedRoom(data.room_info);
     setMicLocked(Boolean(data.speak_locked));
 
@@ -1769,24 +1849,49 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
     if (intl) setNational(intl.national);
   };
 
+  const uploadBadgeFile = async (file) => {
+    const body = new FormData();
+    body.append("file", file);
+    const res = await fetch(`${API_URL}/api/voice/photo`, { method: "POST", body });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) throw new Error(data.message || data.error || "Upload failed.");
+    return data.url;
+  };
+
   const onPhotoPick = async (event) => {
     let file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
-    if (!/^image\/(jpeg|png|webp|gif)$/.test(file.type)) { setFormError("Photo must be a JPG, PNG, WebP or GIF image."); return; }
+    // A short video as the profile badge
+    if (String(file.type || "").startsWith("video/")) {
+      if (!/^video\/(mp4|webm|quicktime)$/.test(file.type)) { setFormError("Video must be MP4, WebM or MOV."); return; }
+      if (file.size > VOICE_MAX_PROFILE_VIDEO_BYTES) { setFormError("Video must be 20 MB or smaller. Record a shorter clip."); return; }
+      setFormError("");
+      setPhotoBusy(true);
+      try {
+        const info = await voiceVideoInfo(file);
+        if (info.duration > VOICE_MAX_PROFILE_VIDEO_SECONDS + 0.5) throw new Error(`Video must be ${VOICE_MAX_PROFILE_VIDEO_SECONDS} seconds or shorter.`);
+        setVideoPreview(URL.createObjectURL(file));
+        if (info.poster) setPhotoPreview(URL.createObjectURL(info.poster));
+        const [vUrl, pUrl] = await Promise.all([uploadBadgeFile(file), info.poster ? uploadBadgeFile(info.poster) : Promise.resolve("")]);
+        setVideoUrl(vUrl);
+        setPhotoUrl(pUrl);
+      } catch (e) {
+        setVideoUrl(""); setVideoPreview(""); setPhotoUrl(""); setPhotoPreview("");
+        setFormError(`${e.message} You can still join with your country flag.`);
+      } finally { setPhotoBusy(false); }
+      return;
+    }
+    if (!/^image\/(jpeg|png|webp|gif)$/.test(file.type)) { setFormError("Choose a photo (JPG, PNG, WebP, GIF) or a short video (MP4, WebM, MOV)."); return; }
     if (file.size > VOICE_MAX_PHOTO_BYTES) { setFormError("Photo must be 5 MB or smaller."); return; }
     setFormError("");
     setPhotoBusy(true);
+    setVideoUrl(""); setVideoPreview("");
     const original = file;
     file = await voiceCleanPhoto(original);
     setPhotoPreview(URL.createObjectURL(file));
     try {
-      const body = new FormData();
-      body.append("file", file);
-      const res = await fetch(`${API_URL}/api/voice/photo`, { method: "POST", body });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.success) throw new Error(data.message || "Photo upload failed.");
-      setPhotoUrl(data.url);
+      setPhotoUrl(await uploadBadgeFile(file));
     } catch (e) {
       setPhotoUrl("");
       setPhotoPreview("");
@@ -1794,7 +1899,7 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
     } finally { setPhotoBusy(false); }
   };
 
-  const removePhoto = () => { setPhotoUrl(""); setPhotoPreview(""); };
+  const removePhoto = () => { setPhotoUrl(""); setPhotoPreview(""); setVideoUrl(""); setVideoPreview(""); };
 
   const join = async () => {
     const phone = voiceBuildPhone(effIso, effNational);
@@ -1807,11 +1912,11 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
     const micProbe = voiceProbeMic();
     setPhase("connecting");
     leavingRef.current = false;
-    sessionRef.current = { phone, username: name, photoUrl };
+    sessionRef.current = { phone, username: name, photoUrl, videoUrl };
     try {
       const mic = await micProbe;
       const data = await connectRoom();
-      voiceWriteJson(VOICE_PROFILE_KEY, { iso: effIso, national: effNational, username: data.profile.username, photoUrl: data.profile.avatar || photoUrl || "" });
+      voiceWriteJson(VOICE_PROFILE_KEY, { iso: effIso, national: effNational, username: data.profile.username, photoUrl: data.profile.avatar || photoUrl || "", videoUrl: data.profile.video || videoUrl || "" });
       setIso(effIso);
       setNational(effNational);
       setHasSaved(true);
@@ -1868,6 +1973,19 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
       setCamBusy(false);
       if (roomRef.current) setParticipants(voiceSnapshot(roomRef.current, profileRef.current));
     }
+  };
+  const sendChat = (event) => {
+    event?.preventDefault();
+    const room = roomRef.current;
+    const text = chatText.replace(/\s+/g, " ").trim().slice(0, VOICE_CHAT_MAX);
+    if (!room || status !== "connected" || !text) return;
+    const now = Date.now();
+    if (now - lastChatRef.current < 1200) return; // one message a little over a second, against spam
+    lastChatRef.current = now;
+    try { room.localParticipant.publishData(new TextEncoder().encode(JSON.stringify({ t: "m", x: text })), { reliable: true, topic: "chat" }).catch(() => {}); } catch (e) { /* ignore */ }
+    const me = profileRef.current || {};
+    addChat({ pid: room.localParticipant.identity, name: me.username || username, flag: me.flag || "", avatar: me.avatar || "", mine: true }, text);
+    setChatText("");
   };
   const sendReaction = (emoji) => {
     const room = roomRef.current;
@@ -2019,7 +2137,7 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
           <div className="voice-sheet-body">
             {showWelcomeBack ? (
               <div className="voice-welcome-back">
-                <VoiceAvatar avatar={photoPreview} flag={savedFlag} size={64} label={username} />
+                <VoiceAvatar avatar={photoPreview} avatarVideo={videoPreview} flag={savedFlag} size={64} label={username} />
                 <div>
                   <strong>{t("welcome_back_name", { name: username })}</strong>
                   <small>{selectedOpt?.flag} {selectedOpt?.dial} {"\u2022\u2022\u2022"} {String(effNational).slice(-3)}</small>
@@ -2044,13 +2162,13 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
                 <input id="voice-username" className="voice-input" type="text" maxLength={30} autoComplete="nickname" placeholder={t("your_name")} value={username} onChange={(e) => setUsername(e.target.value)} />
 
                 <div className="voice-photo-row">
-                  <VoiceAvatar avatar={photoPreview} flag={savedFlag} size={52} label="Your avatar" />
+                  <VoiceAvatar avatar={photoPreview} avatarVideo={videoPreview} flag={savedFlag} size={52} label="Your avatar" />
                   <div className="voice-photo-copy">
                     <strong>{t("profile_photo")} <small>{t("optional")}</small></strong>
                     <span>{photoPreview ? t("looks_good") : t("no_photo")}</span>
                   </div>
                   <label className="voice-photo-btn" htmlFor={photoInputId}>{photoBusy ? t("uploading") : photoPreview ? t("change") : t("add")}</label>
-                  <input id={photoInputId} type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={onPhotoPick} hidden />
+                  <input id={photoInputId} type="file" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime" onChange={onPhotoPick} hidden />
                   {photoPreview && !photoBusy && <button type="button" className="voice-link" onClick={removePhoto}>{t("remove")}</button>}
                 </div>
                 <p className="voice-privacy">{t("privacy_note")}</p>
@@ -2179,8 +2297,27 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
       <div ref={audioHostRef} className="voice-audio-host" aria-hidden="true"></div>
       <div ref={listenHostRef} className="voice-audio-host" aria-hidden="true"></div>
 
+      {chat.length > 0 && (
+        <div className="vr-chat" aria-live="polite" aria-label="Live messages">
+          {chat.map((m) => (
+            <div key={m.id} className={`vr-chat-line${m.mine ? " is-mine" : ""}`}>
+              <span className="vr-chat-avatar">
+                {m.avatar ? <img src={m.avatar} alt="" loading="lazy" /> : <RoundFlag className="voice-flag-avatar" flag={m.flag || "\u{1F30D}"} />}
+              </span>
+              <span className="vr-chat-body"><b>{m.name}</b> {m.text}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      {live && chatOpen && (
+        <form className="vr-chat-input" onSubmit={sendChat}>
+          <input type="text" value={chatText} maxLength={VOICE_CHAT_MAX} onChange={(e) => setChatText(e.target.value)} placeholder={t("chat_placeholder")} autoFocus enterKeyHint="send" aria-label={t("chat_placeholder")} />
+          <button type="submit" disabled={!chatText.trim()}>{t("chat_send")}</button>
+        </form>
+      )}
       {live && (
         <div className="vr-react-bar" role="group" aria-label="Reactions">
+          <button type="button" className={`vr-chat-toggle${chatOpen ? " is-on" : ""}`} onClick={() => setChatOpen((v) => !v)} aria-pressed={chatOpen} aria-label="Write a message">{"\u{1F4AC}"}</button>
           {VOICE_REACTIONS.map((e) => <button type="button" key={e} onClick={() => sendReaction(e)} aria-label={`Send ${e}`}>{e}</button>)}
         </div>
       )}
@@ -3945,6 +4082,29 @@ function HomeStylesInner() {
       .online-voice-page.vr-full.is-clean .vr-react-bar { opacity: 0; visibility: hidden; pointer-events: none; }
       @media (prefers-reduced-motion: reduce) { .vr-react { animation-duration: 1.2s; } }
       .bottom-nav-item .bottom-nav-tv { font-size: 18px; }
+      /* Profile video badge */
+      .vr-avatar-video { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 50%; pointer-events: none; }
+      .online-person-avatar.has-avatar-video { background: #000 !important; }
+      .voice-zoom-video { width: min(92vw, 560px); max-width: 100%; max-height: 80svh; border-radius: 14px; background: #000; }
+      /* Live chat: newest at the bottom, older lines fade up, like a live stream */
+      .vr-chat { position: relative; z-index: 9; flex: 0 1 auto; display: flex; flex-direction: column; gap: 6px; width: min(82%, 380px); max-height: 30vh; margin: 6px 12px 6px; overflow: hidden; pointer-events: none;
+        -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 28px); mask-image: linear-gradient(to bottom, transparent 0, #000 28px); justify-content: flex-end; }
+      .vr-chat-line { display: flex; align-items: flex-start; gap: 7px; max-width: 100%; animation: vr-chat-in 220ms ease-out both, vr-chat-out 600ms ease-in 13.4s forwards; }
+      .vr-chat-avatar { flex: 0 0 auto; width: 24px; height: 24px; overflow: hidden; border-radius: 50%; background: #12202e; }
+      .vr-chat-avatar img, .vr-chat-avatar .voice-flag-avatar { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
+      .vr-chat-body { min-width: 0; padding: 5px 10px; border-radius: 14px; color: #fff; background: rgba(3, 12, 26, 0.68); font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6); }
+      .vr-chat-body b { margin-right: 4px; color: #ffd36b; font-weight: 800; }
+      .vr-chat-line.is-mine .vr-chat-body b { color: #6ee7b7; }
+      @keyframes vr-chat-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+      @keyframes vr-chat-out { to { opacity: 0; } }
+      .vr-chat-input { position: relative; z-index: 9; flex: 0 0 auto; display: flex; gap: 8px; margin: 0 12px 6px; }
+      .vr-chat-input input { flex: 1 1 auto; min-width: 0; min-height: 40px; padding: 0 14px; border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 999px; outline: none; color: #fff; background: rgba(3, 12, 26, 0.85); font: inherit; font-size: 16px; }
+      .vr-chat-input input:focus { border-color: #34d399; }
+      .vr-chat-input button { flex: 0 0 auto; min-height: 40px; padding: 0 16px; border: 0; border-radius: 999px; color: #04211f; background: #34d399; font: inherit; font-size: 13.5px; font-weight: 800; cursor: pointer; }
+      .vr-chat-input button:disabled { opacity: 0.5; cursor: default; }
+      .vr-react-bar .vr-chat-toggle.is-on { background: #34d399; }
+      .online-voice-page.vr-full.is-clean .vr-chat, .online-voice-page.vr-full.is-clean .vr-chat-input { opacity: 0; visibility: hidden; pointer-events: none; }
+      @media (prefers-reduced-motion: reduce) { .vr-chat-line { animation: none; } }
 
       /* Eye button: hide everything over the media except LIVE and Online */
       .online-voice-page.vr-full .vr-shade, .online-voice-page.vr-full .vr-field, .online-voice-page.vr-full .vr-notices,
