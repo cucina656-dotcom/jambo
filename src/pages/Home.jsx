@@ -11,7 +11,7 @@ import {
   useState,
   memo,
 } from "react";
-import { X, Menu, Info, HelpCircle, ShieldCheck, Music, Users, Eye, EyeOff, Share2, Play, Pause, RotateCcw, RotateCw, SkipForward, Video, VideoOff } from "lucide-react";
+import { X, Menu, Info, HelpCircle, ShieldCheck, Music, Users, Eye, EyeOff, Share2, Sparkles, Play, Pause, RotateCcw, RotateCw, SkipForward, Video, VideoOff } from "lucide-react";
 import countries from "world-countries";
 
 const API_URL = "https://kitchenbrain.cucina656.workers.dev";
@@ -68,7 +68,7 @@ const GWAMO_TEXT = {
     no_video: "This phone cannot show this video, but you can still hear it.",
     reconnecting: "Reconnecting\u2026", connection_lost: "Connection lost. Trying to get you back in\u2026", rejoin: "Rejoin",
     tap_sound_on: "Tap to turn on sound", tap_for_sound: "Tap for sound",
-    music_video: "Music & video", music: "Music", video: "Video", next: "Next", add_media: "Add media",
+    music_video: "Music & video", music: "Music", video: "Video", next: "Next", add_media: "Add media", wish_menu: "Wish wall",
     leave: "Leave", tap_to_talk: "Tap to talk", mic_live: "Mic is live", mic_paused: "Mic paused by admin",
     mic_paused_msg: "An admin has paused your mic. You can still listen.",
     listen: "Listen", listening: "Listening", stop: "Stop", listen_hint: "Hear the room without joining.",
@@ -116,7 +116,7 @@ const GWAMO_TEXT = {
     no_video: "Iyi telefoni ntishobora kwerekana aya mashusho, ariko urumva amajwi.",
     reconnecting: "Birongera guhuza\u2026", connection_lost: "Interineti yacitse. Turagerageza kukugarura\u2026", rejoin: "Ongera winjire",
     tap_sound_on: "Kanda ufungure amajwi", tap_for_sound: "Kanda wumve amajwi",
-    music_video: "Indirimbo n'amashusho", music: "Indirimbo", video: "Amashusho", next: "Ikurikira", add_media: "Ongeraho media",
+    music_video: "Indirimbo n'amashusho", music: "Indirimbo", video: "Amashusho", next: "Ikurikira", add_media: "Ongeraho media", wish_menu: "Urukuta rw'ibyifuzo",
     leave: "Sohoka", tap_to_talk: "Kanda uvuge", mic_live: "Mikoro irafunguye", mic_paused: "Mikoro yahagaritswe n'umuyobozi",
     mic_paused_msg: "Umuyobozi yahagaritse mikoro yawe. Ushobora gukomeza kumva.",
     listen: "Umva", listening: "Urimo kumva", stop: "Hagarika", listen_hint: "Umva ibiganiro utinjiye.",
@@ -222,6 +222,7 @@ function Home() {
     }
   });
   const [showInfoModal, setShowInfoModal] = useState(null);
+  const [showWishes, setShowWishes] = useState(false);
   const [mediaAsk, setMediaAsk] = useState(false); // "Add media" chosen in the menu
   const [cleanView, setCleanView] = useState(false); // eye button: show only the media (LIVE and Online stay)
   const [lang, setLang] = useState(gwamoStartLang);
@@ -242,9 +243,10 @@ function Home() {
     <GwamoLangContext.Provider value={lang}>
     <div className={`home-page${activeCategory === "social-life" ? " is-social-life-mode" : ""}`}>
       <GwamoTopBar onOpenInfo={setShowInfoModal} lang={lang} onLang={chooseLang} page={activeCategory === "online" ? "room" : "friends"}
-        onAddMedia={() => { if (activeCategory !== "online") openTab("online"); setMediaAsk(true); }} />
+        onAddMedia={() => { if (activeCategory !== "online") openTab("online"); setMediaAsk(true); }} onOpenWishes={() => setShowWishes(true)} />
       {activeCategory === "online" ? <OnlineVoiceLanding mediaAsk={mediaAsk} onMediaAskDone={() => setMediaAsk(false)} clean={cleanView} /> : <SocialLifeLanding lang={lang} />}
       {showInfoModal && <InfoModal topic={showInfoModal} onClose={() => setShowInfoModal(null)} />}
+      {showWishes && <WishWall onClose={() => setShowWishes(false)} />}
       <nav className="bottom-nav" aria-label="Primary">
         <div className="bottom-nav-scroll">
           {CATEGORY_TABS.map((tab, index) => {
@@ -373,7 +375,7 @@ function GwamoPresence({ page }) {
   );
 }
 
-const GwamoTopBar = memo(function GwamoTopBar({ onOpenInfo, lang, onLang, page, onAddMedia }) {
+const GwamoTopBar = memo(function GwamoTopBar({ onOpenInfo, lang, onLang, page, onAddMedia, onOpenWishes }) {
   const t = useT();
   const [showMenu, setShowMenu] = useState(false);
   const closeMenu = () => setShowMenu(false);
@@ -400,6 +402,7 @@ const GwamoTopBar = memo(function GwamoTopBar({ onOpenInfo, lang, onLang, page, 
                 ))}
               </div>
               {onAddMedia && <button type="button" className="dropdown-item" onClick={() => { closeMenu(); onAddMedia(); }}><Music size={18} aria-hidden="true" />{t("add_media")}</button>}
+              {onOpenWishes && <button type="button" className="dropdown-item" onClick={() => { closeMenu(); onOpenWishes(); }}><Sparkles size={18} aria-hidden="true" />{t("wish_menu")}</button>}
               <button type="button" className="dropdown-item" onClick={open("about")}><Info size={18} aria-hidden="true" />{t("menu_about")}</button>
               <button type="button" className="dropdown-item" onClick={open("help")}><HelpCircle size={18} aria-hidden="true" />{t("menu_help")}</button>
               <button type="button" className="dropdown-item" onClick={open("privacy")}><ShieldCheck size={18} aria-hidden="true" />{t("menu_privacy")}</button>
@@ -2544,6 +2547,183 @@ function RoundFlag({ flag, className = "" }) {
   );
 }
 
+// ---- Wish wall: what visitors need, wish, worry about, enjoy, or would pay for. Others tap "Me too". ----
+const WISH_TEXT = {
+  en: {
+    title: "\u2728 Wish wall",
+    lead: "Tell Gwamo what you need, wish for, worry about, enjoy, or would pay for. Tap \u{1F64C} Me too on the ones you feel too.",
+    kinds: { need: "I need", wish: "I wish", fear: "I worry about", enjoy: "I enjoy", pay: "I'd pay for" },
+    placeholder: "Write it in a few words\u2026",
+    post: "Post", posting: "Posting\u2026", as: (who) => `Posting as ${who}`, anon: "Posting without a name",
+    top: "Top", newest: "New", all: "All", metoo: "Me too", empty: "No wishes yet. Be the first!",
+    pick: "Pick one first", loading: "Loading\u2026", failed: "Could not load. Try again.",
+    manage: "Manage", pin: "PIN", ok: "OK", del: "Delete", done: "Done", posted: "Posted \u2728",
+  },
+  rw: {
+    title: "\u2728 Urukuta rw'ibyifuzo",
+    lead: "Bwira Gwamo icyo ukeneye, icyo wifuza, ikiguhangayikishije, icyo ukunda, cyangwa icyo wakwishyura. Kanda \u{1F64C} Nanjye ku byo nawe wumva.",
+    kinds: { need: "Nkeneye", wish: "Nifuza", fear: "Mpangayikishijwe na", enjoy: "Nkunda", pay: "Nakwishyura" },
+    placeholder: "Byandike mu magambo make\u2026",
+    post: "Ohereza", posting: "Birimo koherezwa\u2026", as: (who) => `Wohereza nka ${who}`, anon: "Wohereza nta zina",
+    top: "Ibikunzwe", newest: "Bishya", all: "Byose", metoo: "Nanjye", empty: "Nta byifuzo biraba. Ba uwa mbere!",
+    pick: "Banza uhitemo kimwe", loading: "Biratangira\u2026", failed: "Ntibyakunze. Ongera ugerageze.",
+    manage: "Gucunga", pin: "PIN", ok: "Sawa", del: "Siba", done: "Birarangiye", posted: "Byoherejwe \u2728",
+  },
+};
+const WISH_KINDS = [
+  { key: "need", emoji: "\u{1F64F}" },
+  { key: "wish", emoji: "\u2728" },
+  { key: "fear", emoji: "\u{1F61F}" },
+  { key: "enjoy", emoji: "\u{1F60D}" },
+  { key: "pay", emoji: "\u{1F4B0}" },
+];
+const WISH_VOTED_KEY = "gwamo-wish-voted";
+function WishWall({ onClose }) {
+  useEscapeToClose(onClose);
+  const lang = useContext(GwamoLangContext);
+  const w = WISH_TEXT[lang] || WISH_TEXT.en;
+  const me = useMemo(() => {
+    const p = voiceReadJson(VOICE_PROFILE_KEY) || {};
+    return { name: String(p.username || "").trim().slice(0, 24), flag: p.iso ? voiceFlagFromIso(p.iso) : "" };
+  }, []);
+  const [data, setData] = useState(null);
+  const [error, setError] = useState("");
+  const [sort, setSort] = useState("top");
+  const [filter, setFilter] = useState("");
+  const [kind, setKind] = useState("");
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  const [voted, setVoted] = useState(() => { try { return JSON.parse(localStorage.getItem(WISH_VOTED_KEY) || "[]"); } catch (e) { return []; } });
+  const [manage, setManage] = useState(false);
+  const [pin, setPin] = useState("");
+  const [pinOk, setPinOk] = useState(false);
+  const load = useCallback(async (how) => {
+    try {
+      const res = await fetch(`${API_URL}/api/wishes?sort=${how}`, { cache: "no-store" });
+      const json = await res.json();
+      if (!res.ok || !json.success) throw new Error(json.error || "fail");
+      setData(json); setError("");
+    } catch (e) { setError(w.failed); }
+  }, [w.failed]);
+  useEffect(() => { load(sort); }, [sort, load]);
+  const post = async () => {
+    if (!kind) { setNote(w.pick); return; }
+    if (text.trim().length < 3 || busy) return;
+    setBusy(true); setNote("");
+    try {
+      const res = await fetch(`${API_URL}/api/wishes`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind, text: text.trim(), name: me.name, flag: me.flag }) });
+      const json = await res.json();
+      if (!res.ok || !json.success) throw new Error(json.error || w.failed);
+      setText(""); setNote(w.posted); setSort("new"); setFilter(""); setData(json);
+    } catch (e) { setNote(e.message || w.failed); }
+    setBusy(false);
+  };
+  const vote = async (id) => {
+    if (voted.includes(id)) return;
+    const next = [...voted, id].slice(-500);
+    setVoted(next);
+    try { localStorage.setItem(WISH_VOTED_KEY, JSON.stringify(next)); } catch (e) { /* private mode */ }
+    setData((d) => d && { ...d, wishes: d.wishes.map((x) => x.id === id ? { ...x, votes: (Number(x.votes) || 0) + 1 } : x) });
+    try {
+      const res = await fetch(`${API_URL}/api/wishes/vote`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, vid: gwamoPresenceId() }) });
+      const json = await res.json();
+      if (json.success) setData((d) => d && { ...d, wishes: d.wishes.map((x) => x.id === id ? { ...x, votes: json.votes } : x) });
+    } catch (e) { /* the count fixes itself on the next load */ }
+  };
+  const remove = async (id) => {
+    try {
+      const res = await fetch(`${API_URL}/api/wishes/delete`, { method: "POST", headers: { "Content-Type": "application/json", "X-Admin-Pin": pin }, body: JSON.stringify({ id }) });
+      const json = await res.json();
+      if (!res.ok || !json.success) { setNote(json.error || w.failed); setPinOk(false); return; }
+      setData(json); setSort("top");
+    } catch (e) { setNote(w.failed); }
+  };
+  const checkPin = async () => {
+    try {
+      const res = await fetch(`${API_URL}/api/voice/media/verify`, { method: "POST", headers: { "Content-Type": "application/json", "X-Admin-Pin": pin }, body: "{}" });
+      const json = await res.json();
+      if (res.ok && json.success) { setPinOk(true); setNote(""); } else setNote(json.error || w.failed);
+    } catch (e) { setNote(w.failed); }
+  };
+  const totals = data?.totals || {};
+  const list = (data?.wishes || []).filter((x) => !filter || x.kind === filter);
+  const kindOf = (k) => WISH_KINDS.find((x) => x.key === k) || WISH_KINDS[1];
+  return createPortal(
+    <div className="modal-overlay wish-overlay" onClick={onClose}>
+      <div className="modal-card wish-card" onClick={(event) => event.stopPropagation()} role="dialog" aria-label={w.title}>
+        <div className="modal-header">
+          <h2>{w.title}</h2>
+          <button type="button" onClick={onClose} className="modal-close" aria-label="Close"><X size={20} strokeWidth={2.4} aria-hidden="true" /></button>
+        </div>
+        <p className="wish-lead">{w.lead}</p>
+        <div className="wish-form">
+          <div className="wish-kinds" role="group">
+            {WISH_KINDS.map((k) => (
+              <button type="button" key={k.key} className={`wish-kind${kind === k.key ? " is-on" : ""}`} aria-pressed={kind === k.key} onClick={() => { setKind(k.key); setNote(""); }}>
+                <span aria-hidden="true">{k.emoji}</span> {w.kinds[k.key]}
+              </button>
+            ))}
+          </div>
+          <textarea className="wish-input" value={text} maxLength={160} rows={2} placeholder={kind ? `${w.kinds[kind]}\u2026` : w.placeholder} onChange={(e) => setText(e.target.value)} />
+          <div className="wish-form-foot">
+            <small>{me.name ? w.as(`${me.name} ${me.flag}`.trim()) : w.anon} · {text.length}/160</small>
+            <button type="button" className="wish-post" onClick={post} disabled={busy || text.trim().length < 3}>{busy ? w.posting : w.post}</button>
+          </div>
+          {note && <p className="wish-note" role="status">{note}</p>}
+        </div>
+        <div className="wish-bar">
+          <div className="wish-filters">
+            <button type="button" className={`wish-chip${!filter ? " is-on" : ""}`} onClick={() => setFilter("")}>{w.all}</button>
+            {WISH_KINDS.map((k) => (
+              <button type="button" key={k.key} className={`wish-chip${filter === k.key ? " is-on" : ""}`} onClick={() => setFilter(filter === k.key ? "" : k.key)} aria-label={w.kinds[k.key]}>
+                {k.emoji} {totals[k.key]?.posts || 0}
+              </button>
+            ))}
+          </div>
+          <div className="wish-sort">
+            <button type="button" className={sort === "top" ? "is-on" : ""} onClick={() => setSort("top")}>{w.top}</button>
+            <button type="button" className={sort === "new" ? "is-on" : ""} onClick={() => setSort("new")}>{w.newest}</button>
+          </div>
+        </div>
+        <div className="wish-list">
+          {!data && !error && <p className="wish-empty">{w.loading}</p>}
+          {error && <p className="wish-empty">{error}</p>}
+          {data && !list.length && <p className="wish-empty">{w.empty}</p>}
+          {list.map((x) => {
+            const k = kindOf(x.kind);
+            const mine = voted.includes(x.id);
+            return (
+              <div className={`wish-item is-${x.kind}`} key={x.id}>
+                <div className="wish-item-main">
+                  <span className="wish-item-kind">{k.emoji} {w.kinds[x.kind] || ""}</span>
+                  <p className="wish-item-text">{x.text}</p>
+                  {(x.name || x.flag) && <span className="wish-item-who">{x.name} {x.flag}</span>}
+                </div>
+                <button type="button" className={`wish-metoo${mine ? " is-on" : ""}`} onClick={() => vote(x.id)} aria-pressed={mine} aria-label={`${w.metoo} ${x.votes || 0}`}>
+                  <span aria-hidden="true">{"\u{1F64C}"}</span><strong>{x.votes || 0}</strong><small>{w.metoo}</small>
+                </button>
+                {manage && pinOk && <button type="button" className="wish-del" onClick={() => remove(x.id)} aria-label={w.del}><X size={14} strokeWidth={2.6} aria-hidden="true" /></button>}
+              </div>
+            );
+          })}
+        </div>
+        <div className="wish-manage">
+          {!manage && <button type="button" onClick={() => setManage(true)}>{w.manage}</button>}
+          {manage && !pinOk && (
+            <span className="wish-pin">
+              <input type="password" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value)} placeholder={w.pin} aria-label={w.pin} />
+              <button type="button" onClick={checkPin}>{w.ok}</button>
+            </span>
+          )}
+          {manage && pinOk && <button type="button" onClick={() => { setManage(false); setPinOk(false); setPin(""); }}>{w.done}</button>}
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+}
+
 const InfoModal = memo(({ topic, onClose }) => {
   useEscapeToClose(onClose);
   const lang = useContext(GwamoLangContext);
@@ -4434,6 +4614,52 @@ function HomeStylesInner() {
       @keyframes vr-guide-in { from { opacity: 0; transform: translateX(-50%) translateY(8px); } to { opacity: 1; transform: translateX(-50%); } }
       @media (prefers-reduced-motion: reduce) { .vr-join-toast, .vr-guide { animation: none; } }
 
+      /* ---- Wish wall ---- */
+      .wish-overlay { z-index: 10050; }
+      .wish-card { width: min(560px, 100%); max-height: min(92vh, 860px); display: flex; flex-direction: column; overflow: hidden; color: #fff; background: radial-gradient(120% 60% at 0% 0%, rgba(255, 122, 26, 0.18), transparent 60%), radial-gradient(90% 50% at 100% 100%, rgba(229, 38, 31, 0.16), transparent 60%), #0d0705; border: 1px solid rgba(255, 138, 31, 0.22); }
+      .wish-lead { margin: 0 0 12px; color: rgba(255, 255, 255, 0.82); font-size: 14px; line-height: 1.5; }
+      .wish-form { padding: 12px; border-radius: 16px; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.08); }
+      .wish-kinds { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+      .wish-kind { padding: 6px 10px; border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 999px; color: #fff; background: rgba(255, 255, 255, 0.04); font-size: 13px; font-weight: 700; cursor: pointer; }
+      .wish-kind.is-on { border-color: transparent; background: linear-gradient(135deg, #ff8a1f, #e5261f); box-shadow: 0 0 16px rgba(255, 106, 26, 0.45); }
+      .wish-input { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 12px; color: #fff; background: rgba(0, 0, 0, 0.35); font: inherit; font-size: 15px; resize: none; min-height: 0 !important; height: 62px !important; }
+      .wish-input:focus { outline: none; border-color: #ff8a1f; }
+      .wish-form-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; }
+      .wish-form-foot small { color: rgba(255, 255, 255, 0.6); font-size: 12px; }
+      .wish-post { padding: 9px 18px; border: 0; border-radius: 999px; color: #fff; background: linear-gradient(135deg, #ff8a1f, #e5261f); font-weight: 800; font-size: 14px; cursor: pointer; }
+      .wish-post:disabled { opacity: 0.45; cursor: default; }
+      .wish-note { margin: 8px 0 0; color: #ffd166; font-size: 13px; font-weight: 600; }
+      .wish-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 12px 0 8px; }
+      .wish-filters { display: flex; gap: 5px; overflow-x: auto; scrollbar-width: none; }
+      .wish-filters::-webkit-scrollbar { display: none; }
+      .wish-chip { flex: 0 0 auto; padding: 5px 7px; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 999px; color: #fff; background: transparent; font-size: 12.5px; font-weight: 700; cursor: pointer; }
+      .wish-chip.is-on { border-color: #ff8a1f; background: rgba(255, 122, 26, 0.18); }
+      .wish-sort { flex: 0 0 auto; display: flex; padding: 2px; border-radius: 999px; background: rgba(255, 255, 255, 0.07); }
+      .wish-sort button { padding: 5px 10px; border: 0; border-radius: 999px; color: rgba(255, 255, 255, 0.7); background: transparent; font-size: 12.5px; font-weight: 700; cursor: pointer; }
+      .wish-sort button.is-on { color: #fff; background: rgba(255, 122, 26, 0.35); }
+      .wish-list { flex: 1 1 auto; min-height: 120px; overflow-y: auto; display: grid; align-content: start; gap: 8px; padding: 2px 2px 6px; }
+      .wish-empty { margin: 18px 0; color: rgba(255, 255, 255, 0.65); text-align: center; font-size: 14px; }
+      .wish-item { position: relative; display: flex; align-items: center; gap: 10px; padding: 11px 12px; border-radius: 14px; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.08); border-left: 3px solid #ff8a1f; }
+      .wish-item.is-need { border-left-color: #ffb347; }
+      .wish-item.is-fear { border-left-color: #ff5e7e; }
+      .wish-item.is-enjoy { border-left-color: #ff7a1a; }
+      .wish-item.is-pay { border-left-color: #ffd166; }
+      .wish-item.is-wish { border-left-color: #ff3b30; }
+      .wish-item-main { flex: 1 1 auto; min-width: 0; }
+      .wish-item-kind { display: block; color: rgba(255, 255, 255, 0.62); font-size: 11.5px; font-weight: 800; letter-spacing: 0.02em; text-transform: uppercase; }
+      .wish-item-text { margin: 3px 0 0; color: #fff; font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; }
+      .wish-item-who { display: block; margin-top: 4px; color: rgba(255, 255, 255, 0.55); font-size: 12px; }
+      .wish-metoo { flex: 0 0 auto; display: grid; justify-items: center; gap: 1px; min-width: 56px; padding: 6px 8px; border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 12px; color: #fff; background: rgba(0, 0, 0, 0.25); cursor: pointer; }
+      .wish-metoo span { font-size: 18px; line-height: 1; }
+      .wish-metoo strong { font-size: 14px; }
+      .wish-metoo small { color: rgba(255, 255, 255, 0.65); font-size: 10.5px; font-weight: 700; }
+      .wish-metoo.is-on { border-color: transparent; background: linear-gradient(135deg, #ff8a1f, #e5261f); box-shadow: 0 0 14px rgba(255, 106, 26, 0.45); }
+      .wish-metoo.is-on small { color: #fff; }
+      .wish-del { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; display: grid; place-items: center; border: 0; border-radius: 50%; color: #fff; background: #e5261f; cursor: pointer; }
+      .wish-manage { display: flex; justify-content: flex-end; padding-top: 8px; }
+      .wish-manage button { padding: 4px 8px; border: 0; color: rgba(255, 255, 255, 0.45); background: transparent; font-size: 12px; cursor: pointer; }
+      .wish-pin { display: flex; gap: 6px; }
+      .wish-pin input { width: 90px; padding: 5px 8px; border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 8px; color: #fff; background: rgba(0, 0, 0, 0.4); }
       /* plain-width fallbacks (same result as the min() rules above, but understood by old Chrome) */
       .voice-sheet { width: 100%; max-width: 460px; }
       .reply-sheet-backdrop .post-reply-chat-form { width: 100%; max-width: 520px; }
