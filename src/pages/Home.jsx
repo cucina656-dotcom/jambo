@@ -1349,6 +1349,41 @@ function VoiceMediaAdmin({ items, roomSlug, roomLabel, onClose, onChanged }) {
 
 // ---- YouTube links as room background ----
 let gwamoYouTubePromise = null;
+// ---- Background media kept on the phone: downloaded once, then played from memory (no network stops) ----
+const GW_MEDIA_CACHE = "gwamo-media-v1";
+const GW_MEDIA_CACHE_MAX = 160 * 1024 * 1024; // bigger files keep streaming
+async function gwamoMediaFromCache(url) {
+  try {
+    if (!("caches" in window)) return null;
+    const cache = await caches.open(GW_MEDIA_CACHE);
+    const hit = await cache.match(url);
+    return hit ? await hit.blob() : null;
+  } catch (e) { return null; }
+}
+async function gwamoMediaDownload(url, signal) {
+  try {
+    const res = await fetch(url, { signal, mode: "cors", priority: "low" });
+    if (!res.ok || res.status !== 200) return null;
+    const size = Number(res.headers.get("content-length")) || 0;
+    if (size > GW_MEDIA_CACHE_MAX) return null;
+    const blob = await res.blob();
+    if (!blob.size || blob.size > GW_MEDIA_CACHE_MAX) return null;
+    try {
+      const cache = await caches.open(GW_MEDIA_CACHE);
+      await cache.put(url, new Response(blob, { headers: { "Content-Type": blob.type || res.headers.get("content-type") || "video/mp4" } }));
+    } catch (e) { /* storage full or private mode: still play from memory this time */ }
+    return blob;
+  } catch (e) { return null; }
+}
+async function gwamoMediaPrune(keepUrls) {
+  try {
+    if (!("caches" in window)) return;
+    const cache = await caches.open(GW_MEDIA_CACHE);
+    const keys = await cache.keys();
+    await Promise.all(keys.filter((r) => !keepUrls.includes(r.url)).map((r) => cache.delete(r)));
+  } catch (e) { /* ignore */ }
+}
+
 function gwamoLoadYouTube() {
   if (typeof window === "undefined") return Promise.reject(new Error("No window"));
   if (window.YT && window.YT.Player) return Promise.resolve(window.YT);
@@ -2367,12 +2402,65 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
   }, [currentMedia && currentMedia.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const userPausedRef = useRef(false);
   userPausedRef.current = userPaused;
+  const [mediaLocal, setMediaLocal] = useState(""); // id of the item now playing from the phone's memory
+  useEffect(() => {
+    const el = mediaRef.current;
+    const item = currentMedia;
+    setMediaLocal("");
+    if (!el || !item || item.kind === "youtube" || !/^https?:/i.test(item.url || "")) return undefined;
+    let dead = false, objectUrl = "", startTimer = 0;
+    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const useBlob = (blob) => {
+      if (dead || !blob || mediaRef.current !== el) return;
+      objectUrl = URL.createObjectURL(blob);
+      const at = el.currentTime || 0;
+      const wasPaused = el.paused && userPausedRef.current;
+      const restore = () => {
+        el.removeEventListener("loadedmetadata", restore);
+        try { if (at > 0 && (!el.duration || at < el.duration - 0.3)) el.currentTime = at; } catch (e) { /* ignore */ }
+        if (!wasPaused) { const p = el.play && el.play(); if (p && p.catch) p.catch(() => {}); }
+      };
+      el.addEventListener("loadedmetadata", restore);
+      el.src = objectUrl; // muted / volume stay as they are, so the auto-mute keeps working
+      setMediaLocal(item.id);
+    };
+    gwamoMediaFromCache(item.url).then((blob) => {
+      if (dead) return;
+      if (blob) { useBlob(blob); return; }
+      // Not on the phone yet: let the video start first, then download the whole file quietly once.
+      const begin = () => {
+        el.removeEventListener("playing", begin);
+        clearTimeout(startTimer);
+        startTimer = setTimeout(() => { if (!dead) gwamoMediaDownload(item.url, ctrl && ctrl.signal).then(useBlob); }, 1500);
+      };
+      if (!el.paused && el.readyState >= 3) begin();
+      else { el.addEventListener("playing", begin); startTimer = setTimeout(begin, 8000); }
+    });
+    return () => {
+      dead = true;
+      clearTimeout(startTimer);
+      if (ctrl) ctrl.abort();
+      if (objectUrl) setTimeout(() => URL.revokeObjectURL(objectUrl), 2000);
+    };
+  }, [currentMedia && currentMedia.id, currentMedia && currentMedia.url]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Keep only this room's files on the phone.
+  useEffect(() => {
+    const keep = mediaItems.filter((m) => m.kind !== "youtube").map((m) => m.url);
+    if (keep.length) gwamoMediaPrune(keep);
+  }, [mediaItems]);
   // Get the next item ready in the background so "Next" and the change at the end start at once (like TikTok).
   const nextUp = mediaItems.length > 1 && currentMedia
     ? mediaItems[(Math.max(0, mediaItems.findIndex((m) => m.id === currentMedia.id)) + 1) % mediaItems.length]
     : null;
   const saveData = typeof navigator !== "undefined" && navigator.connection && navigator.connection.saveData;
-  const warmNext = nextUp && nextUp.kind !== "youtube" && nextUp.id !== currentMedia.id && !saveData && !voiceLiteDevice() && !mediaBuffering;
+  const warmNext = false;
+  useEffect(() => {
+    if (!nextUp || nextUp.kind === "youtube" || !currentMedia || nextUp.id === currentMedia.id || saveData) return undefined;
+    if (mediaLocal !== currentMedia.id) return undefined; // first finish the one that plays now
+    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    gwamoMediaFromCache(nextUp.url).then((hit) => { if (!hit) gwamoMediaDownload(nextUp.url, ctrl && ctrl.signal); });
+    return () => { if (ctrl) ctrl.abort(); };
+  }, [nextUp && nextUp.id, mediaLocal]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (mediaItems.some((m) => m.kind === "youtube")) gwamoLoadYouTube().catch(() => {});
   }, [mediaItems]);
