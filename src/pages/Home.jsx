@@ -2455,7 +2455,7 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
   );
 
   return (
-    <section ref={voicePageRef} className={`online-voice-page vr-full${clean ? " is-clean" : ""}`}>
+    <section ref={voicePageRef} className={`online-voice-page vr-full${clean ? " is-clean" : ""}${live ? " is-joined" : ""}`}>
       <div className="vr-bg" onContextMenu={(e) => e.preventDefault()}>
         {currentMedia ? (
           currentMedia.kind === "youtube" ? (
@@ -4806,6 +4806,16 @@ function HomeStylesInner() {
       @keyframes vr-reader-fade { from { opacity: 0; } to { opacity: 1; } }
       @keyframes vr-reader-flash { 0%, 100% { opacity: 0; } 48% { opacity: 0; } 50% { opacity: 1; } 56% { opacity: 0.2; } 60% { opacity: 0.8; } 70% { opacity: 0; } }
       @media (prefers-reduced-motion: reduce) { .vr-reader, .vr-reader::before, .vr-msg-bolt, .vr-bolt, .vr-reader-bolt { animation: none; } }
+      /* ---- Joined: smaller Leave / Talk / Camera, and the media bar sits between them and the bottom tabs ---- */
+      .online-voice-page.vr-full.is-joined .vr-media-bar { order: 2; margin: 0 12px 8px; }
+      .online-voice-page.vr-full.is-joined .voice-controls { order: 1; gap: 22px; padding: 4px 14px 6px; }
+      .online-voice-page.vr-full.is-joined .vr-ctl { gap: 3px; font-size: 10.5px; }
+      .online-voice-page.vr-full.is-joined .vr-ctl .online-mic-button { width: 46px; height: 46px; font-size: 18px; }
+      .online-voice-page.vr-full.is-joined .vr-ctl .online-mic-button.is-live { box-shadow: 0 0 0 4px rgba(193, 82, 8, 0.25); }
+      .online-voice-page.vr-full.is-joined .vr-ctl .vr-leave,
+      .online-voice-page.vr-full.is-joined .vr-ctl .vr-cam-btn { width: 38px; height: 38px; margin-top: 4px; font-size: 15px; }
+      .online-voice-page.vr-full.is-joined .vr-ctl .vr-cam-btn svg { width: 18px; height: 18px; }
+      .online-voice-page.vr-full.is-joined .vr-ctl .online-mic-button svg { width: 20px; height: 20px; }
       /* ---- Wish wall ---- */
       .wish-overlay { z-index: 10050; }
       .wish-card { width: min(560px, 100%); max-height: min(92vh, 860px); display: flex; flex-direction: column; overflow: hidden; color: #fff; background: radial-gradient(120% 60% at 0% 0%, rgba(255, 122, 26, 0.18), transparent 60%), radial-gradient(90% 50% at 100% 100%, rgba(229, 38, 31, 0.16), transparent 60%), #0d0705; border: 1px solid rgba(255, 138, 31, 0.22); }
