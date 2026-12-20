@@ -799,7 +799,7 @@ function VoiceVideo({ track, mirror }) {
     style={{ filter: `brightness(${gain}) contrast(1.06) saturate(1.06)` }} />;
 }
 
-const VOICE_CHAT_MAX = 200;       // characters per message
+const VOICE_CHAT_MAX = 1000;      // characters per message (long ones open in the ⚡ reader)
 const VOICE_CHAT_KEEP = 40;       // people whose latest message is kept
 const VOICE_REACTIONS = ["\u2764\uFE0F", "\u{1F602}", "\u{1F44F}", "\u{1F525}", "\u{1F44B}"];
 
@@ -957,11 +957,27 @@ function vrBrickPages(text) {
   return pages;
 }
 const vrPageMs = (words) => words.length * 85 + 1900;
+const VR_BRICK_MAX_PAGES = 2; // longer messages end with "....." and ⚡ (tap to read all)
+const VR_SHORT_CHARS = 22;    // what fits on the small card
 function vrBrickTotalMs(text) {
-  return Math.min(24000, vrBrickPages(text).reduce((sum, pg) => sum + vrPageMs(pg), 0) + 500);
+  return Math.min(16000, vrBrickPages(text).slice(0, VR_BRICK_MAX_PAGES).reduce((sum, pg) => sum + vrPageMs(pg), 0) + 500);
+}
+function vrShort(text) {
+  const t0 = String(text || "");
+  if (t0.length <= VR_SHORT_CHARS) return { short: t0, more: false };
+  const cut = t0.slice(0, VR_SHORT_CHARS);
+  const sp = cut.lastIndexOf(" ");
+  return { short: (sp > 10 ? cut.slice(0, sp) : cut).replace(/[\s.,!?;:]+$/, ""), more: true };
 }
 function VrBricks({ text }) {
-  const pages = useMemo(() => vrBrickPages(text), [text]);
+  const all = useMemo(() => vrBrickPages(text), [text]);
+  const pages = useMemo(() => {
+    if (all.length <= VR_BRICK_MAX_PAGES) return all;
+    const p = all.slice(0, VR_BRICK_MAX_PAGES).map((pg) => [...pg]);
+    p[p.length - 1].push(".....");
+    return p;
+  }, [all]);
+  const cut = all.length > VR_BRICK_MAX_PAGES;
   const [page, setPage] = useState(0);
   useEffect(() => {
     if (page >= pages.length - 1) return undefined;
@@ -972,13 +988,22 @@ function VrBricks({ text }) {
   return (
     <span className="vr-bricks" key={page} aria-hidden="true">
       {words.map((w, k) => <span className="vr-brick" key={k} style={{ "--k": k }}>{w}</span>)}
-      {pages.length > 1 && <span className="vr-brick-page">{page + 1}/{pages.length}</span>}
+      {cut && page === pages.length - 1 && <span className="vr-brick vr-bolt" style={{ "--k": words.length }}>{"\u26A1"}</span>}
+      {pages.length > 1 && !cut && <span className="vr-brick-page">{page + 1}/{pages.length}</span>}
     </span>
   );
 }
 
 function VoicePeople({ people, live, onZoom, messages = {}, typing = {} }) {
   const [openPid, setOpenPid] = useState("");
+  const reading = openPid && messages[openPid] ? { m: messages[openPid], p: people.find((x) => x.id === openPid) || {} } : null;
+  useEffect(() => {
+    if (!reading) return undefined;
+    document.documentElement.classList.add("gw-reading");
+    const onKey = (e) => { if (e.key === "Escape") setOpenPid(""); };
+    window.addEventListener("keydown", onKey);
+    return () => { document.documentElement.classList.remove("gw-reading"); window.removeEventListener("keydown", onKey); };
+  }, [Boolean(reading)]); // eslint-disable-line react-hooks/exhaustive-deps
   // A new message first plays in full as word bricks, then shrinks back to the small card.
   const [fresh, setFresh] = useState({});
   const seenMsgRef = useRef(null);
@@ -990,6 +1015,7 @@ function VoicePeople({ people, live, onZoom, messages = {}, typing = {} }) {
     Object.values(messages).forEach((m) => {
       if (!m || seen.has(m.id)) return;
       seen.add(m.id);
+      if (m.mine) return; // your own message goes straight to the small card
       const ms = vrBrickTotalMs(m.text);
       setFresh((f) => ({ ...f, [m.id]: true }));
       timers.push(setTimeout(() => setFresh((f) => { const n = { ...f }; delete n[m.id]; return n; }), ms));
@@ -1050,13 +1076,14 @@ function VoicePeople({ people, live, onZoom, messages = {}, typing = {} }) {
               )}
               {messages[p.id] && !(typing[p.id] && !fresh[messages[p.id].id] && openPid !== p.id) && (() => {
                 const m = messages[p.id];
-                const open = openPid === p.id;
-                const isFresh = !open && fresh[m.id];
+                const open = false; // tapping opens the ⚡ reader instead of growing the card
+                const isFresh = fresh[m.id];
+                const sh = vrShort(m.text);
                 const code = flagCodeFromEmoji(p.flag);
                 const side = !grid && slots[i] ? (slots[i].x < 32 ? " is-left" : slots[i].x > 68 ? " is-right" : "") : "";
                 return (
                   <button type="button" key={m.id} className={`vr-msg-card${side}${open ? " is-open" : ""}${isFresh ? " is-fresh" : ""}`} style={vrNeon(p.id)} aria-expanded={open}
-                    onClick={(e) => { e.stopPropagation(); setOpenPid(open ? "" : p.id); }} aria-label={`Message from ${p.name}: ${m.text}`}>
+                    onClick={(e) => { e.stopPropagation(); setOpenPid(p.id); }} aria-label={`Message from ${p.name}: ${m.text}`}>
                     {open && (
                       <span className="vr-msg-head">
                         <span className="vr-msg-photo">
@@ -1070,7 +1097,7 @@ function VoicePeople({ people, live, onZoom, messages = {}, typing = {} }) {
                     )}
                     {isFresh
                       ? <VrBricks text={m.text} />
-                      : <span className="vr-msg-text">{m.text}</span>}
+                      : <span className="vr-msg-text">{sh.short}{sh.more && <>{"....."}<span className="vr-msg-bolt" aria-hidden="true">{"\u26A1"}</span></>}</span>}
                     {open && <span className="vr-msg-time">{new Date(m.at || Date.now()).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} {"\u00b7"} gwamo.com</span>}
                   </button>
                 );
@@ -1079,6 +1106,26 @@ function VoicePeople({ people, live, onZoom, messages = {}, typing = {} }) {
           </div>
         );
       })}
+      {reading && createPortal(
+        <div className="vr-reader-back" onClick={() => setOpenPid("")}>
+          <div className="vr-reader" style={vrNeon(openPid)} role="dialog" aria-modal="true" aria-label={`Message from ${reading.p.name || ""}`} onClick={(e) => e.stopPropagation()}>
+            <button type="button" className="vr-reader-close" onClick={() => setOpenPid("")} aria-label="Close"><X size={20} strokeWidth={2.6} aria-hidden="true" /></button>
+            <div className="vr-reader-head">
+              <span className="vr-msg-photo">
+                {reading.p.avatar ? <img src={reading.p.avatar} alt="" /> : <RoundFlag className="voice-flag-avatar" flag={reading.p.flag || "\u{1F30D}"} />}
+              </span>
+              <span className="vr-msg-who">
+                <strong>{reading.p.name || reading.m.name}</strong>
+                <small>{flagCodeFromEmoji(reading.p.flag) && <img src={`https://flagcdn.com/w40/${flagCodeFromEmoji(reading.p.flag)}.png`} alt="" />}{vrCountryName(reading.p.flag)}</small>
+              </span>
+              <span className="vr-reader-bolt" aria-hidden="true">{"\u26A1"}</span>
+            </div>
+            <p className="vr-reader-text">{reading.m.text}</p>
+            <span className="vr-msg-time">{new Date(reading.m.at || Date.now()).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} {"\u00b7"} gwamo.com</span>
+          </div>
+        </div>,
+        document.body
+      )}
     </div>
   );
 }
@@ -2549,7 +2596,10 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
       <div className="vr-sr" aria-live="polite">{chat.length ? `${chat[chat.length - 1].name}: ${chat[chat.length - 1].text}` : ""}</div>
       {live && chatOpen && (
         <form className="vr-chat-input" onSubmit={sendChat}>
-          <input type="text" value={chatText} maxLength={VOICE_CHAT_MAX} onChange={(e) => setChatText(e.target.value)} placeholder={t("chat_placeholder")} autoFocus enterKeyHint="send" aria-label={t("chat_placeholder")} />
+          <textarea rows={1} value={chatText} maxLength={VOICE_CHAT_MAX} onChange={(e) => { setChatText(e.target.value); const el = e.target; el.style.height = "auto"; el.style.height = `${Math.min(el.scrollHeight, 64)}px`; }}
+            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendChat(e); e.target.style.height = ""; } }}
+            placeholder={t("chat_placeholder")} autoFocus enterKeyHint="send" aria-label={t("chat_placeholder")} />
+          {chatText.length > VOICE_CHAT_MAX - 200 && <span className="vr-chat-count">{VOICE_CHAT_MAX - chatText.length}</span>}
           <button type="submit" disabled={!chatText.trim()}>{t("chat_send")}</button>
         </form>
       )}
@@ -4729,6 +4779,33 @@ function HomeStylesInner() {
       .vr-typing i:nth-child(3) { animation-delay: 300ms; }
       @keyframes vr-typing-hop { 0%, 60%, 100% { transform: translateY(0); opacity: 0.55; } 30% { transform: translateY(-5px); opacity: 1; } }
       @media (prefers-reduced-motion: reduce) { .vr-brick, .vr-typing i { animation: none; opacity: 1; } }
+      /* ---- Long messages: "....." + ⚡, tap to read in a floating neon reader ---- */
+      .vr-chat-input { align-items: flex-end; }
+      .vr-chat-input textarea { flex: 1 1 auto; min-width: 0; min-height: 40px; max-height: 64px; padding: 9px 14px; border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 20px; outline: none; color: #fff; background: rgba(17, 8, 5, 0.85); font: inherit; font-size: 16px; line-height: 1.35; resize: none; overflow-y: auto; box-sizing: border-box; }
+      .vr-chat-input textarea:focus { border-color: #f56d12; }
+      .vr-chat-count { position: absolute; right: 92px; top: -16px; color: #ffd166; font-size: 11px; font-weight: 800; }
+      .vr-msg-bolt, .vr-bolt { display: inline-block; color: #ffd166; text-shadow: 0 0 6px #ffb347, 0 0 14px #ff7a1a; animation: vr-bolt-flash 1.6s ease-in-out infinite; }
+      .vr-msg-bolt { margin-left: 3px; font-size: 13px; }
+      .vr-brick.vr-bolt { padding: 3px 6px; border-color: #ffd166; font-size: 13px; }
+      .vr-msg-card:not(.is-open) .vr-msg-text { -webkit-line-clamp: unset; display: block; white-space: nowrap; overflow: visible; }
+      .vr-msg-card:not(.is-open):not(.is-fresh) { max-width: none; }
+      @keyframes vr-bolt-flash { 0%, 100% { opacity: 1; filter: brightness(1); } 45% { opacity: 0.55; filter: brightness(0.8); } 50% { opacity: 1; filter: brightness(1.8); } 55% { opacity: 0.7; } }
+      html.gw-reading .online-voice-page > *:not(.vr-bg) { opacity: 0 !important; pointer-events: none !important; transition: opacity 200ms ease; }
+      .vr-reader-back { position: fixed; inset: 0; z-index: 10040; display: grid; place-items: center; padding: 18px; background: rgba(0, 0, 0, 0.18); animation: vr-reader-fade 200ms ease-out both; }
+      .vr-reader { position: relative; width: min(400px, 100%); max-height: min(72svh, 620px); display: flex; flex-direction: column; padding: 16px 16px 12px; border: 1.5px solid var(--neon); border-radius: 18px; color: #fff;
+        background: linear-gradient(160deg, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.05) 40%, rgba(255, 255, 255, 0.1) 100%), rgba(14, 6, 4, 0.58);
+        -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+        box-shadow: 0 0 14px var(--neon), 0 0 42px var(--neon-glow), inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 18px 40px rgba(0, 0, 0, 0.55);
+        animation: vr-reader-in 380ms cubic-bezier(.2, 1.4, .4, 1) both, vr-msg-float 4s ease-in-out 400ms infinite; }
+      .vr-reader::before { content: ""; position: absolute; inset: -1.5px; border-radius: 18px; pointer-events: none; box-shadow: 0 0 22px var(--neon); opacity: 0; animation: vr-reader-flash 3.2s ease-in-out 400ms infinite; }
+      .vr-reader-head { display: flex; align-items: center; gap: 10px; padding-right: 40px; }
+      .vr-reader-bolt { margin-left: auto; font-size: 22px; color: #ffd166; text-shadow: 0 0 8px #ffb347, 0 0 18px #ff7a1a; animation: vr-bolt-flash 1.6s ease-in-out infinite; }
+      .vr-reader-text { flex: 1 1 auto; min-height: 0; margin: 12px 0 0; overflow-y: auto; font-size: 16px; font-weight: 600; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; text-shadow: 0 0 6px var(--neon-glow); }
+      .vr-reader-close { position: absolute; top: 10px; right: 10px; width: 36px; height: 36px; display: grid; place-items: center; border: 1.5px solid var(--neon); border-radius: 50%; color: #fff; background: rgba(0, 0, 0, 0.45); box-shadow: 0 0 10px var(--neon-glow); cursor: pointer; }
+      @keyframes vr-reader-in { 0% { opacity: 0; transform: translateY(18px) scale(0.85); } 100% { opacity: 1; transform: none; } }
+      @keyframes vr-reader-fade { from { opacity: 0; } to { opacity: 1; } }
+      @keyframes vr-reader-flash { 0%, 100% { opacity: 0; } 48% { opacity: 0; } 50% { opacity: 1; } 56% { opacity: 0.2; } 60% { opacity: 0.8; } 70% { opacity: 0; } }
+      @media (prefers-reduced-motion: reduce) { .vr-reader, .vr-reader::before, .vr-msg-bolt, .vr-bolt, .vr-reader-bolt { animation: none; } }
       /* ---- Wish wall ---- */
       .wish-overlay { z-index: 10050; }
       .wish-card { width: min(560px, 100%); max-height: min(92vh, 860px); display: flex; flex-direction: column; overflow: hidden; color: #fff; background: radial-gradient(120% 60% at 0% 0%, rgba(255, 122, 26, 0.18), transparent 60%), radial-gradient(90% 50% at 100% 100%, rgba(229, 38, 31, 0.16), transparent 60%), #0d0705; border: 1px solid rgba(255, 138, 31, 0.22); }
