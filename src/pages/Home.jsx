@@ -11,7 +11,7 @@ import {
   useState,
   memo,
 } from "react";
-import { X, Menu, Info, HelpCircle, ShieldCheck, Music, Users, Eye, EyeOff, Share2, Sparkles, Play, Pause, RotateCcw, RotateCw, SkipForward, Video, VideoOff } from "lucide-react";
+import { X, Menu, Info, HelpCircle, ShieldCheck, Music, Users, Eye, EyeOff, Share2, Sparkles, Play, Pause, RotateCcw, RotateCw, SkipForward, Video, VideoOff, Volume2, VolumeX } from "lucide-react";
 import countries from "world-countries";
 
 const API_URL = "https://kitchenbrain.cucina656.workers.dev";
@@ -1328,7 +1328,7 @@ function voiceTime(sec) {
   const h = Math.floor(n / 3600), m = Math.floor((n % 3600) / 60), s = n % 60;
   return h ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}` : `${m}:${String(s).padStart(2, "0")}`;
 }
-function VoiceMediaControls({ kind, mediaRef, ytApiRef, paused, onTogglePlay, canNext, onNext, visible = true, onHide, onTouch }) {
+function VoiceMediaControls({ kind, mediaRef, ytApiRef, paused, onTogglePlay, canNext, onNext, muted = false, onToggleMute, visible = true, onHide, onTouch }) {
   const [pos, setPos] = useState({ t: 0, d: 0 });
   const [drag, setDrag] = useState(null);
   const read = useCallback(() => {
@@ -1377,6 +1377,7 @@ function VoiceMediaControls({ kind, mediaRef, ytApiRef, paused, onTogglePlay, ca
         <button type="button" className="vr-player-main" onClick={onTogglePlay} aria-label={paused ? "Play" : "Pause"}>{paused ? <Play size={26} fill="currentColor" /> : <Pause size={26} fill="currentColor" />}</button>
         {pos.d > 0 && <button type="button" onClick={() => seek(pos.t + 10)} aria-label="Forward 10 seconds"><RotateCw size={20} /><small>10</small></button>}
         <button type="button" onClick={onNext} disabled={!canNext} aria-label="Next"><SkipForward size={20} /></button>
+        {onToggleMute && <button type="button" className={`vr-player-mute${muted ? " is-muted" : ""}`} onClick={onToggleMute} aria-label={muted ? "Unmute" : "Mute"} aria-pressed={muted}>{muted ? <VolumeX size={20} /> : <Volume2 size={20} />}</button>}
       </div>
     </div>
   );
@@ -1510,6 +1511,8 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
   const [mediaItems, setMediaItems] = useState([]);
   const [mediaId, setMediaId] = useState("");
   const [soundOn, setSoundOn] = useState(false);
+  const [mediaMuted, setMediaMuted] = useState(false); // mute button on the media controls (music/video only)
+  const mediaOn = soundOn && !mediaMuted;
   const [mediaAdminOpen, setMediaAdminOpen] = useState(false);
   useEffect(() => {
     if (!mediaAsk) return;
@@ -2081,16 +2084,16 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
   const shareLive = async () => {
     const slug = gwamoInviteSlug(username || profileRef.current?.username || "");
     const url = `${window.location.origin}${slug ? `/i/${encodeURIComponent(slug)}` : "/live"}`;
-    const text = t("share_text", { n: roomCount || 0 });
+    // Share the link only (no extra text).
     try {
-      if (navigator.share) { await navigator.share({ title: "Gwamo Live", text, url }); return; }
+      if (navigator.share) { await navigator.share({ url }); return; }
     } catch (e) { if (e?.name === "AbortError") return; }
     try {
-      await navigator.clipboard.writeText(`${text} ${url}`);
+      await navigator.clipboard.writeText(url);
       setShareNote(t("share_copied"));
       setTimeout(() => setShareNote(""), 2200);
     } catch (e) { /* ignore */ }
-    window.open(`https://wa.me/?text=${encodeURIComponent(`${text} ${url}`)}`, "_blank", "noopener");
+    window.open(`https://wa.me/?text=${encodeURIComponent(url)}`, "_blank", "noopener");
   };
   const finishGuide = () => { setGuideStep(0); try { localStorage.setItem(GWAMO_GUIDE_KEY, "1"); } catch (e) { /* ignore */ } };
 
@@ -2207,7 +2210,7 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
     clearTimeout(ramp.restore);
     const rampTo = (target) => {
       clearInterval(ramp.timer);
-      if (target > 0) el.muted = !soundOn;
+      if (target > 0) el.muted = !mediaOn;
       let guard = 0;
       ramp.timer = setInterval(() => {
         guard += 1;
@@ -2215,14 +2218,14 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
         if (Math.abs(diff) < 0.05 || guard > 6) {
           clearInterval(ramp.timer);
           try { el.volume = target; } catch (e) { /* iOS keeps volume fixed */ }
-          el.muted = !soundOn || target === 0; // muting is what really works on iPhones
+          el.muted = !mediaOn || target === 0; // muting is what really works on iPhones
           return;
         }
         try { el.volume = Math.min(1, Math.max(0, el.volume + Math.sign(diff) * 0.3)); } catch (e) { /* ignore */ }
       }, 25);
     };
     if (userPaused) { el.pause(); return undefined; }
-    if (!soundOn) { el.muted = true; const p0 = el.play && el.play(); if (p0 && p0.catch) p0.catch(() => {}); return undefined; }
+    if (!mediaOn) { el.muted = true; const p0 = el.play && el.play(); if (p0 && p0.catch) p0.catch(() => {}); return undefined; }
     if (anySpeaking) { spokeRef.current = true; rampTo(0); }
     else if (spokeRef.current) {
       ramp.restore = setTimeout(() => { spokeRef.current = false; rampTo(VOICE_MEDIA_LEVEL); }, VOICE_DUCK_RESTORE_MS);
@@ -2230,7 +2233,7 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
     const p = el.play && el.play();
     if (p && p.catch) p.catch(() => {});
     return () => { clearTimeout(ramp.restore); };
-  }, [anySpeaking, soundOn, currentMedia && currentMedia.id, phase, userPaused]);
+  }, [anySpeaking, mediaOn, currentMedia && currentMedia.id, phase, userPaused]);
   useEffect(() => () => { clearInterval(rampRef.current.timer); clearTimeout(rampRef.current.restore); }, []);
 
   const selectedOpt = VOICE_DIAL_OPTIONS.find((o) => o.iso === effIso);
@@ -2323,7 +2326,7 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
       <div className="vr-bg" onContextMenu={(e) => e.preventDefault()}>
         {currentMedia ? (
           currentMedia.kind === "youtube" ? (
-            <VoiceYouTubeBg key={currentMedia.id} url={currentMedia.url} soundOn={soundOn} quiet={ytQuiet}
+            <VoiceYouTubeBg key={currentMedia.id} url={currentMedia.url} soundOn={mediaOn} quiet={ytQuiet}
               loop={mediaItems.length < 2} onEnded={nextMedia} onError={() => setMediaFailed(true)} paused={userPaused} apiRef={ytApiRef} />
           ) : currentMedia.kind === "video" ? (
             <video key={currentMedia.id} ref={mediaRef} className="vr-media-video" src={currentMedia.url} autoPlay muted playsInline webkit-playsinline="true" preload="auto"
@@ -2440,6 +2443,11 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
               setUserPaused((v) => !v);
             }}
             canNext={mediaItems.length > 1} onNext={nextMedia}
+            muted={!mediaOn}
+            onToggleMute={() => {
+              if (!soundOn) { setSoundOn(true); setMediaMuted(false); listenRef.current?.startAudio().catch(() => {}); return; }
+              setMediaMuted((v) => !v);
+            }}
             visible={ctlShown} onHide={() => setCtlShown(false)} onTouch={() => setCtlPoke((n) => n + 1)} />
         </>
       )}
@@ -4614,6 +4622,7 @@ function HomeStylesInner() {
       @keyframes vr-guide-in { from { opacity: 0; transform: translateX(-50%) translateY(8px); } to { opacity: 1; transform: translateX(-50%); } }
       @media (prefers-reduced-motion: reduce) { .vr-join-toast, .vr-guide { animation: none; } }
 
+      .vr-player-mute.is-muted { color: #ff7a1a !important; }
       /* ---- Wish wall ---- */
       .wish-overlay { z-index: 10050; }
       .wish-card { width: min(560px, 100%); max-height: min(92vh, 860px); display: flex; flex-direction: column; overflow: hidden; color: #fff; background: radial-gradient(120% 60% at 0% 0%, rgba(255, 122, 26, 0.18), transparent 60%), radial-gradient(90% 50% at 100% 100%, rgba(229, 38, 31, 0.16), transparent 60%), #0d0705; border: 1px solid rgba(255, 138, 31, 0.22); }
