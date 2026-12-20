@@ -1034,6 +1034,7 @@ function VoicePeople({ people, live, onZoom, messages = {}, typing = {} }) {
     return () => window.removeEventListener("resize", read);
   }, [people.length > 0]);
   const n = people.length;
+  const badgeVideoIds = new Set(people.filter((p) => !p.videoTrack && (p.avatarVideo || p.video)).sort((a, b) => (b.speaking ? 1 : 0) - (a.speaking ? 1 : 0)).slice(0, 3).map((p) => p.id));
   const lanes = n <= 10 ? 2 : 4;
   const perLane = Math.max(1, Math.ceil(n / lanes));
   const base = n <= 6 ? 52 : n <= 10 ? 48 : 44;
@@ -1056,7 +1057,7 @@ function VoicePeople({ people, live, onZoom, messages = {}, typing = {} }) {
             <div className="vr-float">
               <div className="vr-avatar-wrap">
                 <VoiceAvatar avatar={p.avatar} flag={p.flag} size={p.videoTrack ? Math.round(px * (grid ? 1.25 : 1.6)) : px} label={p.name} onZoom={onZoom} videoTrack={p.videoTrack} mirror={p.isLocal}
-                  avatarVideo={p.avatarVideo || p.video || ""} playVideo={!voiceLiteDevice() && n <= 12} />
+                  avatarVideo={p.avatarVideo || p.video || ""} playVideo={!voiceLiteDevice() && n <= 12 && badgeVideoIds.has(p.id)} />
                 {(p.avatar || p.videoTrack || p.avatarVideo || p.video) && flagCodeFromEmoji(p.flag) && (
                   <img className="vr-flag-chip" src={`https://flagcdn.com/w40/${flagCodeFromEmoji(p.flag)}.png`} alt="" draggable={false} />
                 )}
@@ -2327,6 +2328,55 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
   }, [mediaItems, currentMedia]);
   useEffect(() => { setMediaFailed(false); setUserPaused(false); }, [currentMedia && currentMedia.id]);
 
+  // ---- Smooth playback: show a small spinner while the video waits for data, and un-stick it if it hangs ----
+  const [mediaBuffering, setMediaBuffering] = useState(false);
+  useEffect(() => {
+    const el = mediaRef.current;
+    setMediaBuffering(false);
+    if (!el || !currentMedia || currentMedia.kind === "youtube") return undefined;
+    let showTimer = 0, rescueTimer = 0, rescues = 0;
+    const clear = () => { clearTimeout(showTimer); clearTimeout(rescueTimer); };
+    const onWait = () => {
+      clear();
+      showTimer = setTimeout(() => setMediaBuffering(true), 600);
+      rescueTimer = setTimeout(() => {
+        // Stuck for 6 s: reconnect to the file at the same spot (keeps mute / volume as they are).
+        if (el.paused && userPausedRef.current) return;
+        if (el.readyState >= 3 || rescues >= 3) return;
+        rescues += 1;
+        const at = el.currentTime;
+        try { el.load(); el.currentTime = at; } catch (e) { /* ignore */ }
+        const p = el.play && el.play();
+        if (p && p.catch) p.catch(() => {});
+      }, 6000);
+    };
+    const onGo = () => { clear(); setMediaBuffering(false); };
+    el.addEventListener("waiting", onWait);
+    el.addEventListener("stalled", onWait);
+    el.addEventListener("playing", onGo);
+    el.addEventListener("canplay", onGo);
+    el.addEventListener("seeked", onGo);
+    return () => {
+      clear();
+      el.removeEventListener("waiting", onWait);
+      el.removeEventListener("stalled", onWait);
+      el.removeEventListener("playing", onGo);
+      el.removeEventListener("canplay", onGo);
+      el.removeEventListener("seeked", onGo);
+    };
+  }, [currentMedia && currentMedia.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const userPausedRef = useRef(false);
+  userPausedRef.current = userPaused;
+  // Get the next item ready in the background so "Next" and the change at the end start at once (like TikTok).
+  const nextUp = mediaItems.length > 1 && currentMedia
+    ? mediaItems[(Math.max(0, mediaItems.findIndex((m) => m.id === currentMedia.id)) + 1) % mediaItems.length]
+    : null;
+  const saveData = typeof navigator !== "undefined" && navigator.connection && navigator.connection.saveData;
+  const warmNext = nextUp && nextUp.kind !== "youtube" && nextUp.id !== currentMedia.id && !saveData && !voiceLiteDevice() && !mediaBuffering;
+  useEffect(() => {
+    if (mediaItems.some((m) => m.kind === "youtube")) gwamoLoadYouTube().catch(() => {});
+  }, [mediaItems]);
+
   // YouTube backgrounds go quiet while someone talks and come back a moment after it is quiet again.
   useEffect(() => {
     if (anySpeaking) { setYtQuiet(true); return undefined; }
@@ -2455,7 +2505,7 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
   );
 
   return (
-    <section ref={voicePageRef} className={`online-voice-page vr-full${clean ? " is-clean" : ""}${live ? " is-joined" : ""}`}>
+    <section ref={voicePageRef} className={`online-voice-page vr-full${clean ? " is-clean" : ""}${live ? " is-joined" : ""}${currentMedia && currentMedia.kind !== "audio" ? " has-video-bg" : ""}`}>
       <div className="vr-bg" onContextMenu={(e) => e.preventDefault()}>
         {currentMedia ? (
           currentMedia.kind === "youtube" ? (
@@ -2481,6 +2531,10 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
             <p>Music or video will appear here</p>
           </div>
         )}
+        {mediaBuffering && !mediaFailed && <span className="vr-media-spin" aria-label="Loading" />}
+        {warmNext && (nextUp.kind === "video"
+          ? <video key={`warm-${nextUp.id}`} className="vr-media-warm" src={nextUp.url} preload="auto" muted playsInline aria-hidden="true" tabIndex={-1} />
+          : <audio key={`warm-${nextUp.id}`} className="vr-media-warm" src={nextUp.url} preload="auto" muted aria-hidden="true" />)}
         {mediaFailed && (
           <div className="vr-media-error" role="status">
             This {currentMedia && currentMedia.kind === "video" ? "video" : "music"} could not play.
@@ -4816,6 +4870,13 @@ function HomeStylesInner() {
       .online-voice-page.vr-full.is-joined .vr-ctl .vr-cam-btn { width: 38px; height: 38px; margin-top: 4px; font-size: 15px; }
       .online-voice-page.vr-full.is-joined .vr-ctl .vr-cam-btn svg { width: 18px; height: 18px; }
       .online-voice-page.vr-full.is-joined .vr-ctl .online-mic-button svg { width: 20px; height: 20px; }
+      /* ---- Smooth background media ---- */
+      .vr-media-warm { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+      .vr-media-spin { position: absolute; top: 50%; left: 50%; z-index: 1; width: 34px; height: 34px; margin: -17px 0 0 -17px; border: 3px solid rgba(255, 255, 255, 0.18); border-top-color: #ff8a1f; border-radius: 50%; animation: vr-spin 0.8s linear infinite; pointer-events: none; }
+      @keyframes vr-spin { to { transform: rotate(360deg); } }
+      .vr-bg .vr-media-video { transform: translateZ(0); }
+      /* blur over a playing video makes phones drop video frames: use plain see-through colour instead */
+      .online-voice-page.has-video-bg *:not(.vr-reader) { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
       /* ---- Wish wall ---- */
       .wish-overlay { z-index: 10050; }
       .wish-card { width: min(560px, 100%); max-height: min(92vh, 860px); display: flex; flex-direction: column; overflow: hidden; color: #fff; background: radial-gradient(120% 60% at 0% 0%, rgba(255, 122, 26, 0.18), transparent 60%), radial-gradient(90% 50% at 100% 100%, rgba(229, 38, 31, 0.16), transparent 60%), #0d0705; border: 1px solid rgba(255, 138, 31, 0.22); }
