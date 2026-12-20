@@ -945,8 +945,57 @@ function vrCountryName(flag) {
   try { return new Intl.DisplayNames([document.documentElement.lang || "en"], { type: "region" }).of(code.toUpperCase()) || ""; } catch (e) { return code.toUpperCase(); }
 }
 
-function VoicePeople({ people, live, onZoom, messages = {} }) {
+// Long messages play as short pages of word bricks so they never cover much of the media.
+function vrBrickPages(text) {
+  const pages = [];
+  let cur = [], len = 0;
+  String(text || "").split(" ").filter(Boolean).forEach((w) => {
+    if (cur.length && (cur.length >= 8 || len + w.length > 48)) { pages.push(cur); cur = []; len = 0; }
+    cur.push(w); len += w.length + 1;
+  });
+  if (cur.length) pages.push(cur);
+  return pages;
+}
+const vrPageMs = (words) => words.length * 85 + 1900;
+function vrBrickTotalMs(text) {
+  return Math.min(24000, vrBrickPages(text).reduce((sum, pg) => sum + vrPageMs(pg), 0) + 500);
+}
+function VrBricks({ text }) {
+  const pages = useMemo(() => vrBrickPages(text), [text]);
+  const [page, setPage] = useState(0);
+  useEffect(() => {
+    if (page >= pages.length - 1) return undefined;
+    const timer = setTimeout(() => setPage((n) => n + 1), vrPageMs(pages[page]));
+    return () => clearTimeout(timer);
+  }, [page, pages]);
+  const words = pages[Math.min(page, pages.length - 1)] || [];
+  return (
+    <span className="vr-bricks" key={page} aria-hidden="true">
+      {words.map((w, k) => <span className="vr-brick" key={k} style={{ "--k": k }}>{w}</span>)}
+      {pages.length > 1 && <span className="vr-brick-page">{page + 1}/{pages.length}</span>}
+    </span>
+  );
+}
+
+function VoicePeople({ people, live, onZoom, messages = {}, typing = {} }) {
   const [openPid, setOpenPid] = useState("");
+  // A new message first plays in full as word bricks, then shrinks back to the small card.
+  const [fresh, setFresh] = useState({});
+  const seenMsgRef = useRef(null);
+  useEffect(() => {
+    const seen = seenMsgRef.current;
+    const ids = Object.values(messages).map((m) => m && m.id).filter(Boolean);
+    if (!seen) { seenMsgRef.current = new Set(ids); return undefined; } // old messages on first view stay small
+    const timers = [];
+    Object.values(messages).forEach((m) => {
+      if (!m || seen.has(m.id)) return;
+      seen.add(m.id);
+      const ms = vrBrickTotalMs(m.text);
+      setFresh((f) => ({ ...f, [m.id]: true }));
+      timers.push(setTimeout(() => setFresh((f) => { const n = { ...f }; delete n[m.id]; return n; }), ms));
+    });
+    return () => timers.forEach(clearTimeout);
+  }, [messages]);
   const hostRef = useRef(null);
   const [box, setBox] = useState({ w: 360, h: 300 });
   useEffect(() => {
@@ -994,13 +1043,19 @@ function VoicePeople({ people, live, onZoom, messages = {} }) {
                 )}
               </div>
               <span className="vr-name">{p.name}{p.isLocal ? " (you)" : ""}</span>
-              {messages[p.id] && (() => {
+              {typing[p.id] && !(messages[p.id] && fresh[messages[p.id].id]) && openPid !== p.id && (
+                <span className={`vr-typing${!grid && slots[i] ? (slots[i].x < 32 ? " is-left" : slots[i].x > 68 ? " is-right" : "") : ""}`} style={vrNeon(p.id)} aria-label={`${p.name} is typing`}>
+                  <i></i><i></i><i></i>
+                </span>
+              )}
+              {messages[p.id] && !(typing[p.id] && !fresh[messages[p.id].id] && openPid !== p.id) && (() => {
                 const m = messages[p.id];
                 const open = openPid === p.id;
+                const isFresh = !open && fresh[m.id];
                 const code = flagCodeFromEmoji(p.flag);
                 const side = !grid && slots[i] ? (slots[i].x < 32 ? " is-left" : slots[i].x > 68 ? " is-right" : "") : "";
                 return (
-                  <button type="button" key={m.id} className={`vr-msg-card${side}${open ? " is-open" : ""}`} style={vrNeon(p.id)} aria-expanded={open}
+                  <button type="button" key={m.id} className={`vr-msg-card${side}${open ? " is-open" : ""}${isFresh ? " is-fresh" : ""}`} style={vrNeon(p.id)} aria-expanded={open}
                     onClick={(e) => { e.stopPropagation(); setOpenPid(open ? "" : p.id); }} aria-label={`Message from ${p.name}: ${m.text}`}>
                     {open && (
                       <span className="vr-msg-head">
@@ -1013,7 +1068,9 @@ function VoicePeople({ people, live, onZoom, messages = {} }) {
                         </span>
                       </span>
                     )}
-                    <span className="vr-msg-text">{m.text}</span>
+                    {isFresh
+                      ? <VrBricks text={m.text} />
+                      : <span className="vr-msg-text">{m.text}</span>}
                     {open && <span className="vr-msg-time">{new Date(m.at || Date.now()).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} {"\u00b7"} gwamo.com</span>}
                   </button>
                 );
@@ -1583,6 +1640,9 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
   const [chatOpen, setChatOpen] = useState(false);
   const [chatText, setChatText] = useState("");
   const lastChatRef = useRef(0);
+  const [typing, setTyping] = useState({}); // who is writing a message right now (pid -> time)
+  const lastTypingSentRef = useRef(0);
+  const typingTimersRef = useRef({});
   const audioHostRef = useRef(null);
   const leavingRef = useRef(false);
   const sessionRef = useRef(null);
@@ -1706,6 +1766,17 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
     // Each person's newest message stays under their badge until they write again or leave.
     setChat((list) => [...list.filter((m) => m.pid !== from.pid).slice(-(VOICE_CHAT_KEEP - 1)), { id, ...from, text: clean, at: Date.now() }]);
   }, []);
+  const clearTyping = useCallback((pid) => {
+    if (!pid) return;
+    clearTimeout(typingTimersRef.current[pid]);
+    setTyping((t0) => { if (!t0[pid]) return t0; const n = { ...t0 }; delete n[pid]; return n; });
+  }, []);
+  const markTyping = useCallback((pid) => {
+    if (!pid) return;
+    setTyping((t0) => (t0[pid] ? t0 : { ...t0, [pid]: true }));
+    clearTimeout(typingTimersRef.current[pid]);
+    typingTimersRef.current[pid] = setTimeout(() => clearTyping(pid), 3800);
+  }, [clearTyping]);
   const announceJoin = useCallback((participant) => {
     if (!participant || participant.isLocal) return;
     const m = voiceParseMeta(participant.metadata);
@@ -1719,12 +1790,14 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
     try {
       const msg = JSON.parse(new TextDecoder().decode(payload));
       if (msg && msg.t === "r") showReaction(participant?.identity || "", String(msg.e || ""));
+      if (msg && msg.t === "y") markTyping(participant?.identity || "");
       if (msg && msg.t === "m") {
+        clearTyping(participant?.identity || "");
         const m = voiceParseMeta(participant?.metadata);
         addChat({ pid: participant?.identity || "", name: participant?.name || m.u || "Guest", flag: m.f || "", avatar: m.a || "" }, msg.x);
       }
     } catch (e) { /* not ours */ }
-  }, [showReaction, addChat]);
+  }, [showReaction, addChat, markTyping, clearTyping]);
 
   const stopListening = useCallback(() => {
     listenGenRef.current += 1;
@@ -2106,10 +2179,23 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
     if (now - lastChatRef.current < 1200) return; // one message a little over a second, against spam
     lastChatRef.current = now;
     try { room.localParticipant.publishData(new TextEncoder().encode(JSON.stringify({ t: "m", x: text })), { reliable: true, topic: "chat" }).catch(() => {}); } catch (e) { /* ignore */ }
+    clearTyping(room.localParticipant.identity);
+    lastTypingSentRef.current = 0;
     const me = profileRef.current || {};
     addChat({ pid: room.localParticipant.identity, name: me.username || username, flag: me.flag || "", avatar: me.avatar || "", mine: true }, text);
     setChatText("");
   };
+  useEffect(() => {
+    const room = roomRef.current;
+    if (!room || status !== "connected") return;
+    const me = room.localParticipant?.identity || "";
+    if (!chatText.trim()) { clearTyping(me); return; }
+    markTyping(me);
+    const now = Date.now();
+    if (now - lastTypingSentRef.current < 2500) return;
+    lastTypingSentRef.current = now;
+    try { room.localParticipant.publishData(new TextEncoder().encode(JSON.stringify({ t: "y" })), { reliable: false, topic: "chat" }).catch(() => {}); } catch (e) { /* ignore */ }
+  }, [chatText, status, markTyping, clearTyping]);
   const sendReaction = (emoji) => {
     const room = roomRef.current;
     if (!room || status !== "connected") return;
@@ -2414,7 +2500,7 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
             <button type="button" className="vr-empty-share" onClick={shareLive}><Share2 size={16} aria-hidden="true" /> {t("share_invite")}</button>
           </div>
         )}
-        <VoicePeople people={people} live={live || (listening && Boolean(listenPeople))} onZoom={setZoom} messages={latestByPerson} />
+        <VoicePeople people={people} live={live || (listening && Boolean(listenPeople))} onZoom={setZoom} messages={latestByPerson} typing={typing} />
       </div>
 
 
@@ -4623,6 +4709,26 @@ function HomeStylesInner() {
       @media (prefers-reduced-motion: reduce) { .vr-join-toast, .vr-guide { animation: none; } }
 
       .vr-player-mute.is-muted { color: #ff7a1a !important; }
+      /* ---- New message as word bricks (plays once, then the small card comes back) ---- */
+      .vr-msg-card.is-fresh { z-index: 12; width: max-content; max-width: min(220px, 62vw); padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; animation: none; }
+      .vr-msg-card.is-fresh::after { display: none; }
+      .vr-msg-card.is-fresh::before { top: -5px; border-color: var(--neon); background: rgba(14, 6, 4, 0.55); }
+      .vr-bricks { position: relative; display: flex; flex-wrap: wrap; justify-content: center; gap: 3px 4px; }
+      .vr-msg-card.is-left .vr-bricks { justify-content: flex-start; }
+      .vr-msg-card.is-right .vr-bricks { justify-content: flex-end; }
+      .vr-brick { display: inline-block; max-width: 100%; padding: 3px 7px 4px; border: 1px solid var(--neon); border-radius: 7px; color: #fff; background: rgba(14, 6, 4, 0.5); font-size: 12.5px; font-weight: 700; line-height: 1.2; overflow-wrap: anywhere; text-shadow: 0 0 6px var(--neon-glow); box-shadow: 0 0 7px var(--neon-glow), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+        opacity: 0; animation: vr-brick-in 420ms cubic-bezier(.2, 1.6, .4, 1) calc(var(--k) * 85ms) both, vr-brick-glow 1.2s ease-out calc(var(--k) * 85ms) both; }
+      .vr-brick-page { align-self: center; padding: 1px 5px; border-radius: 6px; color: rgba(255, 255, 255, 0.75); background: rgba(0, 0, 0, 0.45); font-size: 10px; font-weight: 800; }
+      @keyframes vr-brick-in { 0% { opacity: 0; transform: translateY(-14px) scale(0.4) rotate(-8deg); } 60% { opacity: 1; transform: translateY(2px) scale(1.12) rotate(2deg); } 100% { opacity: 1; transform: none; } }
+      @keyframes vr-brick-glow { 0% { background: var(--neon); } 100% { background: rgba(14, 6, 4, 0.5); } }
+      .vr-typing { position: absolute; top: calc(100% + 6px); left: 50%; z-index: 6; display: inline-flex; gap: 4px; padding: 5px 7px; border: 1px solid var(--neon); border-radius: 9px; background: rgba(14, 6, 4, 0.5); box-shadow: 0 0 8px var(--neon-glow); --mx: -50%; transform: translateX(var(--mx)); pointer-events: none; }
+      .vr-typing.is-left { --mx: -22%; }
+      .vr-typing.is-right { --mx: -78%; }
+      .vr-typing i { width: 9px; height: 7px; border-radius: 2px; background: var(--neon); box-shadow: 0 0 6px var(--neon-glow); animation: vr-typing-hop 900ms ease-in-out infinite; }
+      .vr-typing i:nth-child(2) { animation-delay: 150ms; }
+      .vr-typing i:nth-child(3) { animation-delay: 300ms; }
+      @keyframes vr-typing-hop { 0%, 60%, 100% { transform: translateY(0); opacity: 0.55; } 30% { transform: translateY(-5px); opacity: 1; } }
+      @media (prefers-reduced-motion: reduce) { .vr-brick, .vr-typing i { animation: none; opacity: 1; } }
       /* ---- Wish wall ---- */
       .wish-overlay { z-index: 10050; }
       .wish-card { width: min(560px, 100%); max-height: min(92vh, 860px); display: flex; flex-direction: column; overflow: hidden; color: #fff; background: radial-gradient(120% 60% at 0% 0%, rgba(255, 122, 26, 0.18), transparent 60%), radial-gradient(90% 50% at 100% 100%, rgba(229, 38, 31, 0.16), transparent 60%), #0d0705; border: 1px solid rgba(255, 138, 31, 0.22); }
