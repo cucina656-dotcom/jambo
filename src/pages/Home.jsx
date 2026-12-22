@@ -69,7 +69,7 @@ const GWAMO_TEXT = {
     no_video: "This phone cannot show this video, but you can still hear it.",
     reconnecting: "Reconnecting\u2026", connection_lost: "Connection lost. Trying to get you back in\u2026", rejoin: "Rejoin",
     tap_sound_on: "Tap to turn on sound", tap_for_sound: "Tap for sound",
-    music_video: "Music & video", music: "Music", video: "Video", next: "Next", add_media: "Add media", wish_menu: "Wish wall", reset_layout: "Reset button positions",
+    music_video: "Music & video", music: "Music", video: "Video", next: "Next", add_media: "Add media", wish_menu: "Wish wall", reset_layout: "Reset button positions", tab_home: "Home",
     leave: "Leave", tap_to_talk: "Tap to talk", mic_live: "Mic is live", mic_paused: "Mic paused by admin",
     mic_paused_msg: "An admin has paused your mic. You can still listen.",
     listen: "Listen", listening: "Listening", stop: "Stop", listen_hint: "Hear the room without joining.",
@@ -118,7 +118,7 @@ const GWAMO_TEXT = {
     no_video: "Iyi telefoni ntishobora kwerekana aya mashusho, ariko urumva amajwi.",
     reconnecting: "Birongera guhuza\u2026", connection_lost: "Interineti yacitse. Turagerageza kukugarura\u2026", rejoin: "Ongera winjire",
     tap_sound_on: "Kanda ufungure amajwi", tap_for_sound: "Kanda wumve amajwi",
-    music_video: "Indirimbo n'amashusho", music: "Indirimbo", video: "Amashusho", next: "Ikurikira", add_media: "Ongeraho media", wish_menu: "Urukuta rw'ibyifuzo", reset_layout: "Subiza buto aho zari",
+    music_video: "Indirimbo n'amashusho", music: "Indirimbo", video: "Amashusho", next: "Ikurikira", add_media: "Ongeraho media", wish_menu: "Urukuta rw'ibyifuzo", reset_layout: "Subiza buto aho zari", tab_home: "Ahabanza",
     leave: "Sohoka", tap_to_talk: "Kanda uvuge", mic_live: "Mikoro irafunguye", mic_paused: "Mikoro yahagaritswe n'umuyobozi",
     mic_paused_msg: "Umuyobozi yahagaritse mikoro yawe. Ushobora gukomeza kumva.",
     listen: "Umva", listening: "Urimo kumva", stop: "Hagarika", listen_hint: "Umva ibiganiro utinjiye.",
@@ -251,6 +251,16 @@ function Home() {
       {showWishes && <WishWall onClose={() => setShowWishes(false)} />}
       <nav className="bottom-nav" aria-label="Primary">
         <div className="bottom-nav-scroll">
+          <button
+            type="button"
+            key="home"
+            className={`bottom-nav-item bottom-nav-home${activeCategory === "online" && !cleanView && !showWishes ? " is-active" : ""}`}
+            aria-current={activeCategory === "online" && !showWishes ? "page" : undefined}
+            onClick={() => { setShowWishes(false); setCleanView(false); openTab("online"); try { window.scrollTo({ top: 0, behavior: "smooth" }); } catch (e) { /* ignore */ } }}
+          >
+            <span className="bottom-nav-icon" aria-hidden="true">{"\u{1F3E0}"}</span>
+            <span>{tabText.tab_home}</span>
+          </button>
           {CATEGORY_TABS.map((tab, index) => {
             const isActive = activeCategory === tab.key;
             const eye = index === 1 ? (
@@ -279,7 +289,10 @@ function Home() {
                 aria-current={tab.key !== "online" && isActive ? "page" : undefined}
               >
                 {tab.key === "online" ? (
-                  <span className="bottom-nav-icon bottom-nav-tv bottom-nav-wish">{tabText.wish_menu}</span>
+                  <>
+                    <span className="bottom-nav-icon" aria-hidden="true">{"\u2728"}</span>
+                    <span className="bottom-nav-wish">{tabText.wish_menu}</span>
+                  </>
                 ) : (
                   <>
                     <span className="bottom-nav-icon" aria-hidden="true">{tab.emoji}</span>
@@ -5587,7 +5600,7 @@ function HomeStylesInner() {
       .vr-empty-input:focus { border-color: #ff8a1f; box-shadow: 0 0 14px rgba(255, 122, 26, 0.35); }
       .vr-empty-send { display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 50%; color: #fff; background: linear-gradient(135deg, #ff8a1f, #e5261f); box-shadow: 0 0 16px rgba(255, 106, 26, 0.5); cursor: pointer; animation: vr-msg-in 300ms ease-out both; }
       /* ---- bottom tab: Wish wall ---- */
-      .bottom-nav-tv.bottom-nav-wish { font-size: 15px; white-space: nowrap; }
+      .bottom-nav-wish { white-space: nowrap; }
       /* ---- wish wall: hold your own wish to delete ---- */
       .wish-item { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
       .wish-item.is-mine { box-shadow: inset 0 0 0 1px rgba(255, 179, 71, 0.25); }
