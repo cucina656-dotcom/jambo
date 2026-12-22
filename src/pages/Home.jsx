@@ -69,7 +69,7 @@ const GWAMO_TEXT = {
     no_video: "This phone cannot show this video, but you can still hear it.",
     reconnecting: "Reconnecting\u2026", connection_lost: "Connection lost. Trying to get you back in\u2026", rejoin: "Rejoin",
     tap_sound_on: "Tap to turn on sound", tap_for_sound: "Tap for sound",
-    music_video: "Music & video", music: "Music", video: "Video", next: "Next", add_media: "Add media", wish_menu: "Wish wall",
+    music_video: "Music & video", music: "Music", video: "Video", next: "Next", add_media: "Add media", wish_menu: "Wish wall", reset_layout: "Reset button positions",
     leave: "Leave", tap_to_talk: "Tap to talk", mic_live: "Mic is live", mic_paused: "Mic paused by admin",
     mic_paused_msg: "An admin has paused your mic. You can still listen.",
     listen: "Listen", listening: "Listening", stop: "Stop", listen_hint: "Hear the room without joining.",
@@ -118,7 +118,7 @@ const GWAMO_TEXT = {
     no_video: "Iyi telefoni ntishobora kwerekana aya mashusho, ariko urumva amajwi.",
     reconnecting: "Birongera guhuza\u2026", connection_lost: "Interineti yacitse. Turagerageza kukugarura\u2026", rejoin: "Ongera winjire",
     tap_sound_on: "Kanda ufungure amajwi", tap_for_sound: "Kanda wumve amajwi",
-    music_video: "Indirimbo n'amashusho", music: "Indirimbo", video: "Amashusho", next: "Ikurikira", add_media: "Ongeraho media", wish_menu: "Urukuta rw'ibyifuzo",
+    music_video: "Indirimbo n'amashusho", music: "Indirimbo", video: "Amashusho", next: "Ikurikira", add_media: "Ongeraho media", wish_menu: "Urukuta rw'ibyifuzo", reset_layout: "Subiza buto aho zari",
     leave: "Sohoka", tap_to_talk: "Kanda uvuge", mic_live: "Mikoro irafunguye", mic_paused: "Mikoro yahagaritswe n'umuyobozi",
     mic_paused_msg: "Umuyobozi yahagaritse mikoro yawe. Ushobora gukomeza kumva.",
     listen: "Umva", listening: "Urimo kumva", stop: "Hagarika", listen_hint: "Umva ibiganiro utinjiye.",
@@ -404,6 +404,7 @@ const GwamoTopBar = memo(function GwamoTopBar({ onOpenInfo, lang, onLang, page, 
                 ))}
               </div>
               {onAddMedia && <button type="button" className="dropdown-item" onClick={() => { closeMenu(); onAddMedia(); }}><Music size={18} aria-hidden="true" />{t("add_media")}</button>}
+              <button type="button" className="dropdown-item" onClick={() => { closeMenu(); window.dispatchEvent(new Event("gwamo-reset-layout")); }}><RotateCcw size={18} aria-hidden="true" />{t("reset_layout")}</button>
               <button type="button" className="dropdown-item" onClick={open("about")}><Info size={18} aria-hidden="true" />{t("menu_about")}</button>
               <button type="button" className="dropdown-item" onClick={open("help")}><HelpCircle size={18} aria-hidden="true" />{t("menu_help")}</button>
               <button type="button" className="dropdown-item" onClick={open("privacy")}><ShieldCheck size={18} aria-hidden="true" />{t("menu_privacy")}</button>
@@ -1003,7 +1004,76 @@ function VrBricks({ text }) {
   );
 }
 
+// ---- Drag anything anywhere: reactions row, voice controls, profile badges (with their messages) ----
+// A tap still works as a tap; moving the finger more than a few pixels starts the drag.
+// Positions are kept on this phone/computer; "Reset button positions" in the ☰ menu puts everything back.
+const VR_DRAG_KEY = "gwamo-drag-layout";
+function useDragMap(storeKey = VR_DRAG_KEY) {
+  const [offs, setOffs] = useState(() => { try { return JSON.parse(localStorage.getItem(storeKey) || "{}") || {}; } catch (e) { return {}; } });
+  const offsRef = useRef(offs);
+  offsRef.current = offs;
+  const drag = useRef(null);
+  useEffect(() => {
+    const reset = () => { setOffs({}); try { localStorage.removeItem(storeKey); } catch (e) { /* ignore */ } };
+    window.addEventListener("gwamo-reset-layout", reset);
+    return () => window.removeEventListener("gwamo-reset-layout", reset);
+  }, []);
+  const bind = useCallback((id) => {
+    const o = offsRef.current[id] || { x: 0, y: 0 };
+    return {
+      style: o.x || o.y ? { translate: `${o.x}px ${o.y}px` } : undefined,
+      onPointerDown: (e) => {
+        if (e.button > 0 || drag.current) return;
+        const el = e.currentTarget;
+        const start = offsRef.current[id] || { x: 0, y: 0 };
+        const d = { id, el, pid: e.pointerId, sx: e.clientX, sy: e.clientY, ox: start.x, oy: start.y, rect: el.getBoundingClientRect(), moving: false, last: null };
+        drag.current = d;
+        const move = (ev) => {
+          if (ev.pointerId !== d.pid) return;
+          let dx = ev.clientX - d.sx, dy = ev.clientY - d.sy;
+          if (!d.moving) {
+            if (Math.hypot(dx, dy) < 9) return;
+            d.moving = true;
+            d.el.classList.add("is-dragging");
+          }
+          if (ev.cancelable) ev.preventDefault();
+          const W = window.innerWidth, H = window.innerHeight, r = d.rect;
+          dx = Math.max(-r.left, Math.min(W - r.right, dx));
+          dy = Math.max(-r.top, Math.min(H - r.bottom, dy));
+          d.last = { x: Math.round(d.ox + dx), y: Math.round(d.oy + dy) };
+          d.el.style.translate = `${d.last.x}px ${d.last.y}px`;
+        };
+        const end = (ev) => {
+          if (ev.pointerId !== d.pid) return;
+          window.removeEventListener("pointermove", move);
+          window.removeEventListener("pointerup", end);
+          window.removeEventListener("pointercancel", end);
+          drag.current = null;
+          if (!d.moving) return;
+          d.el.classList.remove("is-dragging");
+          // the finger was dragging, not tapping: swallow the click that follows
+          const block = (ce) => { ce.stopPropagation(); ce.preventDefault(); };
+          window.addEventListener("click", block, true);
+          setTimeout(() => window.removeEventListener("click", block, true), 350);
+          if (d.last) {
+            setOffs((cur) => {
+              const n = { ...cur, [id]: d.last };
+              try { localStorage.setItem(storeKey, JSON.stringify(n)); } catch (err) { /* ignore */ }
+              return n;
+            });
+          }
+        };
+        window.addEventListener("pointermove", move, { passive: false });
+        window.addEventListener("pointerup", end);
+        window.addEventListener("pointercancel", end);
+      },
+    };
+  }, [offs]); // eslint-disable-line react-hooks/exhaustive-deps
+  return bind;
+}
+
 function VoicePeople({ people, live, onZoom, messages = {}, typing = {} }) {
+  const dragBadge = useDragMap("gwamo-drag-badges");
   const [openPid, setOpenPid] = useState("");
   const reading = openPid && messages[openPid] ? { m: messages[openPid], p: people.find((x) => x.id === openPid) || {} } : null;
   useEffect(() => {
@@ -1061,8 +1131,8 @@ function VoicePeople({ people, live, onZoom, messages = {}, typing = {} }) {
         const state = p.speaking ? "is-speaking" : p.muted ? "is-muted" : "is-live";
         const pos = grid ? undefined : { left: `${slots[i].x}%`, top: `calc(var(--vr-pad) + (100% - 2 * var(--vr-pad) - 22px) * ${slots[i].y.toFixed(4)})`, "--vr-delay": `${-(vrHash(key) % 40) / 10}s` };
         return (
-          <div role="listitem" className={`vr-person${p.speaking ? " is-speaking" : ""}${p.videoTrack ? " has-video" : ""}`} key={key} data-pid={p.id || ""}
-            style={p.videoTrack ? { ...(pos || {}), "--vr-size": `${Math.round(px * (grid ? 1.25 : 1.6))}px` } : pos}>
+          <div role="listitem" className={`vr-person vr-draggable${p.speaking ? " is-speaking" : ""}${p.videoTrack ? " has-video" : ""}`} key={key} data-pid={p.id || ""}
+            {...(() => { const dg = dragBadge(`badge:${p.id || key}`); return { ...dg, style: { ...(p.videoTrack ? { ...(pos || {}), "--vr-size": `${Math.round(px * (grid ? 1.25 : 1.6))}px` } : (pos || {})), ...(dg.style || {}) } }; })()}>
             <div className="vr-float">
               <div className="vr-avatar-wrap">
                 <VoiceAvatar avatar={p.avatar} flag={p.flag} size={p.videoTrack ? Math.round(px * (grid ? 1.25 : 1.6)) : px} label={p.name} onZoom={onZoom} videoTrack={p.videoTrack} mirror={p.isLocal}
@@ -2077,6 +2147,7 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
   const [inviter, setInviter] = useState(() => (typeof window !== "undefined" ? gwamoInviterFromUrl() : ""));
   const [shareNote, setShareNote] = useState("");
   const [inviteText, setInviteText] = useState("");
+  const dragUi = useDragMap("gwamo-drag-buttons");
   const [inviteHidden, setInviteHidden] = useState(() => { try { return sessionStorage.getItem("gwamo-invite-hidden") === "1"; } catch (e) { return false; } });
   const [inviteOpen, setInviteOpen] = useState(false); // opened with the Share button (works when people are in the room too)
   const hideInvite = () => { setInviteHidden(true); setInviteOpen(false); try { sessionStorage.setItem("gwamo-invite-hidden", "1"); } catch (e) { /* ignore */ } };
@@ -3222,13 +3293,13 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
         </form>
       )}
       {live && (
-        <div className="vr-react-bar" role="group" aria-label="Reactions">
+        <div className="vr-react-bar vr-draggable" role="group" aria-label="Reactions" {...dragUi("reactions")}>
           <button type="button" className={`vr-chat-toggle${chatOpen ? " is-on" : ""}`} onClick={() => setChatOpen((v) => !v)} aria-pressed={chatOpen} aria-label="Write a message">{"\u{1F4AC}"}</button>
           {VOICE_REACTIONS.map((e) => <button type="button" key={e} onClick={() => sendReaction(e)} aria-label={`Send ${e}`}>{e}</button>)}
         </div>
       )}
       {live ? (
-        <div className="voice-controls" role="group" aria-label="Microphone controls">
+        <div className="voice-controls vr-draggable" role="group" aria-label="Microphone controls" {...dragUi("controls")}>
           <div className="vr-ctl">
             <button type="button" className="online-leave-button vr-leave" onClick={leave} aria-label="Leave conversation">{"\u2715"}</button>
             <span>{t("leave")}</span>
@@ -5593,6 +5664,11 @@ function HomeStylesInner() {
       .vr-neon-field textarea::placeholder { color: rgba(255, 255, 255, 0.5); -webkit-text-fill-color: rgba(255, 255, 255, 0.5); font-weight: 500; }
       .vr-neon-field textarea:focus { border-color: #ffb347 !important; box-shadow: 0 0 14px rgba(255, 138, 31, 0.6), 0 0 30px rgba(255, 60, 90, 0.25); }
       .vr-neon-glow { position: absolute; inset: 0; z-index: 0; box-sizing: border-box; padding: 9px 14px; border: 1px solid transparent; border-radius: 20px; background: rgba(17, 8, 5, 0.85); font-size: 16px; font-weight: 700; line-height: 1.35; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; overflow: hidden; pointer-events: none; text-align: left; }
+      /* ---- draggable buttons and badges ---- */
+      .vr-draggable { touch-action: none; -webkit-user-select: none; user-select: none; }
+      .vr-draggable.is-dragging { z-index: 60 !important; cursor: grabbing; filter: drop-shadow(0 0 14px rgba(255, 138, 31, 0.75)); transition: none !important; }
+      .vr-draggable.is-dragging * { pointer-events: none; }
+      .vr-react-bar.vr-draggable, .voice-controls.vr-draggable { position: relative; z-index: 6; }
       /* ---- Wish wall ---- */
 
       .wish-overlay { z-index: 10050; }
