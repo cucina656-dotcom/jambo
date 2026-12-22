@@ -678,46 +678,24 @@ class VoiceActivityMeter {
   }
 }
 
-// Profile photo clean-up before upload: evens out the light (same lift for every colour, so the skin tone
-// is kept), adds a little contrast and sharpens the details. Falls back to the original photo on any problem.
+// Profile photo before upload: kept exactly as taken (no light, colour, contrast or sharpness changes).
+// Only a very big photo is made smaller so it uploads and opens fast; the picture itself stays the same.
 async function voiceCleanPhoto(file) {
   if (!file || file.type === "image/gif") return file;
   try {
     const url = URL.createObjectURL(file);
     const img = await new Promise((resolve, reject) => { const im = new Image(); im.onload = () => resolve(im); im.onerror = reject; im.src = url; });
     URL.revokeObjectURL(url);
-    const scale = Math.min(1, 720 / Math.max(img.naturalWidth, img.naturalHeight));
+    const side = Math.max(img.naturalWidth, img.naturalHeight);
+    if (side <= 1600 && file.size <= 2.5 * 1024 * 1024) return file; // already fine: upload the original
+    const scale = Math.min(1, 1600 / side);
     const w = Math.max(1, Math.round(img.naturalWidth * scale)), h = Math.max(1, Math.round(img.naturalHeight * scale));
     const canvas = document.createElement("canvas");
     canvas.width = w; canvas.height = h;
     const ctx = canvas.getContext("2d");
+    ctx.imageSmoothingQuality = "high";
     ctx.drawImage(img, 0, 0, w, h);
-    const data = ctx.getImageData(0, 0, w, h);
-    const px = data.data;
-    let sum = 0;
-    for (let i = 0; i < px.length; i += 16) sum += 0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2];
-    const mean = sum / (px.length / 16) / 255;
-    const gain = Math.min(1.45, Math.max(1, 0.5 / Math.max(0.05, mean)));
-    const contrast = 1.05;
-    const src = new Uint8ClampedArray(px);
-    for (let i = 0; i < src.length; i += 4) {
-      for (let c = 0; c < 3; c++) src[i + c] = (src[i + c] * gain - 128) * contrast + 128;
-    }
-    // Unsharp mask: picture + 0.55 × (picture − soft picture)
-    const row = w * 4;
-    for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) {
-        const i = y * row + x * 4;
-        for (let c = 0; c < 3; c++) {
-          const v = src[i + c];
-          if (x === 0 || y === 0 || x === w - 1 || y === h - 1) { px[i + c] = v; continue; }
-          const blur = (src[i - row - 4 + c] + src[i - row + c] + src[i - row + 4 + c] + src[i - 4 + c] + v + src[i + 4 + c] + src[i + row - 4 + c] + src[i + row + c] + src[i + row + 4 + c]) / 9;
-          px[i + c] = v + 0.55 * (v - blur);
-        }
-      }
-    }
-    ctx.putImageData(data, 0, 0);
-    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.9));
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.94));
     if (!blob) return file;
     return new File([blob], (file.name || "photo").replace(/\.[^.]+$/, "") + ".jpg", { type: "image/jpeg" });
   } catch (e) {
