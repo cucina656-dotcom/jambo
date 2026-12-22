@@ -2070,7 +2070,12 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
   const [shareNote, setShareNote] = useState("");
   const [inviteText, setInviteText] = useState("");
   const [inviteHidden, setInviteHidden] = useState(() => { try { return sessionStorage.getItem("gwamo-invite-hidden") === "1"; } catch (e) { return false; } });
-  const hideInvite = () => { setInviteHidden(true); try { sessionStorage.setItem("gwamo-invite-hidden", "1"); } catch (e) { /* ignore */ } };
+  const [inviteOpen, setInviteOpen] = useState(false); // opened with the Share button (works when people are in the room too)
+  const hideInvite = () => { setInviteHidden(true); setInviteOpen(false); try { sessionStorage.setItem("gwamo-invite-hidden", "1"); } catch (e) { /* ignore */ } };
+  const openInvite = () => {
+    setInviteOpen(true);
+    setTimeout(() => { const el = document.querySelector(".vr-sms-input"); if (el) el.focus(); }, 80);
+  };
   const [inviteCard, setInviteCard] = useState(null); // { src, file, text } picture card to share
   const [cardBusy, setCardBusy] = useState(false);
   // Live chat (messages on screen, real time, nothing stored)
@@ -3074,7 +3079,7 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
           <span aria-hidden="true">{"\u{1F465}"}</span>
           <span className="vr-count-n" aria-live="polite">{roomCount === null || roomCount === undefined ? "\u2013" : roomCount}</span>
         </div>
-        <button type="button" className="vr-share-btn" onClick={shareLive} aria-label={t("share")}><Share2 size={15} strokeWidth={2.4} aria-hidden="true" /><span>{shareNote || t("share")}</span></button>
+        <button type="button" className="vr-share-btn" onClick={openInvite} aria-label={t("share")}><Share2 size={15} strokeWidth={2.4} aria-hidden="true" /><span>{shareNote || t("share")}</span></button>
         </div>
         <p className="vr-status" aria-live="polite">
           {live
@@ -3110,13 +3115,11 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
       </div>
 
       <div className="vr-field">
-        {!live && roomCount === 0 && people.length === 0 && (
-          !inviteHidden && (
+        {((!live && roomCount === 0 && people.length === 0 && !inviteHidden) || inviteOpen) && (
+          (
           // Invite as an incoming SMS: the visitor types, each letter lights up in neon colours.
           <div className="vr-sms">
-            <span className="vr-sms-moon" aria-hidden="true">{"\u{1F319}"}</span>
             <div className="vr-sms-bubble">
-              <button type="button" className="vr-sms-x" onClick={hideInvite} aria-label="Close"><X size={15} strokeWidth={2.8} aria-hidden="true" /></button>
               <div className="vr-sms-field">
                 <div className="vr-sms-glow" aria-hidden="true">
                   {inviteText
@@ -3128,9 +3131,10 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
                 </div>
                 <textarea className="vr-sms-input" rows={2} maxLength={300} value={inviteText} onChange={(e) => setInviteText(e.target.value)} aria-label={t("share_invite")} spellCheck={false} />
               </div>
-              {inviteText.trim() && (
-                <button type="button" className="vr-sms-send" onClick={makeInviteCard} disabled={cardBusy} aria-label={t("share_invite")}><Share2 size={17} aria-hidden="true" /></button>
-              )}
+            </div>
+            <div className="vr-sms-side">
+              <button type="button" className="vr-sms-x" onClick={hideInvite} aria-label="Close"><X size={15} strokeWidth={2.8} aria-hidden="true" /></button>
+              <button type="button" className="vr-sms-send" onClick={makeInviteCard} disabled={cardBusy || !inviteText.trim()} aria-label={t("share_invite")}><Share2 size={17} aria-hidden="true" /></button>
             </div>
           </div>
           )
@@ -5541,9 +5545,10 @@ function HomeStylesInner() {
       .vr-card-save { background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.2) !important; }
       .vr-card-actions button:disabled { opacity: 0.5; }
       /* ---- invite as an incoming SMS with neon letters ---- */
-      .vr-sms { position: absolute; left: 50%; top: 44%; z-index: 3; width: min(84%, 330px); transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: flex-start; gap: 6px; pointer-events: auto; animation: vr-sms-in 600ms cubic-bezier(.2, 1.4, .4, 1) both; }
+      .vr-sms { position: absolute; left: 50%; top: 14px; z-index: 40; width: min(90%, 360px); transform: translateX(-50%); display: flex; align-items: center; gap: 8px; pointer-events: auto; animation: vr-sms-in 600ms cubic-bezier(.2, 1.4, .4, 1) both; }
+      .vr-sms-side { flex: 0 0 auto; display: flex; flex-direction: column; gap: 10px; }
       .vr-sms-moon { align-self: center; font-size: 38px; line-height: 1; filter: drop-shadow(0 0 12px rgba(255, 179, 71, 0.85)); animation: vr-sms-moon 4s ease-in-out infinite; }
-      .vr-sms-bubble { position: relative; width: 100%; box-sizing: border-box; padding: 12px 46px 12px 16px; border: 1.5px solid rgba(255, 138, 31, 0.75); border-radius: 22px 22px 22px 6px;
+      .vr-sms-bubble { position: relative; flex: 1 1 auto; min-width: 0; box-sizing: border-box; padding: 12px 16px; border: 1.5px solid rgba(255, 138, 31, 0.75); border-radius: 22px 22px 22px 6px;
         background: linear-gradient(150deg, rgba(255, 255, 255, 0.10), rgba(255, 255, 255, 0.02)), rgba(14, 6, 4, 0.55);
         box-shadow: 0 0 14px rgba(255, 106, 26, 0.55), 0 0 36px rgba(255, 60, 90, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.25); }
       .vr-sms-bubble::after { content: ""; position: absolute; left: -9px; bottom: -1.5px; width: 16px; height: 16px; border-left: 1.5px solid rgba(255, 138, 31, 0.75); border-bottom: 1.5px solid rgba(255, 138, 31, 0.75); border-radius: 0 0 0 14px; background: transparent; }
@@ -5560,9 +5565,10 @@ function HomeStylesInner() {
       .vr-sms-dots i { width: 10px; height: 10px; border-radius: 50%; background: #ff8a1f; box-shadow: 0 0 8px #ff8a1f; animation: vr-typing-hop 1s ease-in-out infinite; }
       .vr-sms-dots i:nth-child(2) { background: #ffd60a; box-shadow: 0 0 8px #ffd60a; animation-delay: 160ms; }
       .vr-sms-dots i:nth-child(3) { background: #ff4d6d; box-shadow: 0 0 8px #ff4d6d; animation-delay: 320ms; }
-      .vr-sms-x { position: absolute; top: 8px; right: 8px; width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 50%; color: #fff; background: rgba(0, 0, 0, 0.45); cursor: pointer; z-index: 2; }
-      .vr-sms-send { position: absolute; right: 8px; bottom: 8px; width: 34px; height: 34px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; color: #fff; background: linear-gradient(135deg, #ff8a1f, #e5261f); box-shadow: 0 0 14px rgba(255, 106, 26, 0.7); cursor: pointer; z-index: 2; animation: vr-msg-in 300ms ease-out both; }
-      @keyframes vr-sms-in { 0% { opacity: 0; transform: translate(-50%, -40%) scale(0.85); } 100% { opacity: 1; transform: translate(-50%, -50%); } }
+      .vr-sms-x { position: relative; width: 34px; height: 34px; display: grid; place-items: center; padding: 0; border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 50%; color: #fff; background: rgba(0, 0, 0, 0.45); cursor: pointer; z-index: 2; }
+      .vr-sms-send { position: relative; width: 34px; height: 34px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; color: #fff; background: linear-gradient(135deg, #ff8a1f, #e5261f); box-shadow: 0 0 14px rgba(255, 106, 26, 0.7); cursor: pointer; z-index: 2; transition: opacity 200ms ease, transform 200ms ease; }
+      .vr-sms-send:disabled { opacity: 0.35; box-shadow: none; transform: scale(0.9); cursor: default; }
+      @keyframes vr-sms-in { 0% { opacity: 0; transform: translate(-50%, 12px) scale(0.85); } 100% { opacity: 1; transform: translateX(-50%); } }
       @keyframes vr-sms-ch { 0% { opacity: 0; transform: translateY(-10px) scale(0.3); filter: brightness(2.5); } 60% { opacity: 1; transform: translateY(1px) scale(1.25); } 100% { opacity: 1; transform: none; filter: none; } }
       @keyframes vr-sms-moon { 0%, 100% { transform: translateY(0) rotate(-6deg); } 50% { transform: translateY(-4px) rotate(4deg); } }
       @media (prefers-reduced-motion: reduce) { .vr-sms, .vr-sms-ch, .vr-sms-moon, .vr-sms-dots i { animation: none; } }
