@@ -830,6 +830,14 @@ function VoiceAvatar({ avatar, flag, size = 60, label = "", onZoom, videoTrack =
   useEffect(() => { setVideoBroken(false); }, [avatarVideo]);
   const style = { width: size, height: size, fontSize: Math.round(size * 0.5) };
   if (videoTrack) {
+    if (onZoom) {
+      return (
+        <button type="button" className="online-person-avatar has-video is-zoomable" style={style} aria-label={`View ${label || "live"} camera`}
+          onClick={(e) => { e.stopPropagation(); onZoom({ track: videoTrack, mirror, name: label }); }}>
+          <VoiceVideo track={videoTrack} mirror={mirror} />
+        </button>
+      );
+    }
     return <span className="online-person-avatar has-video" style={style} aria-label={label || undefined}><VoiceVideo track={videoTrack} mirror={mirror} /></span>;
   }
   if (avatarVideo && playVideo && !videoBroken) {
@@ -875,7 +883,12 @@ function VoiceZoom({ zoom, onClose }) {
     <VoicePortal>
       <div className="voice-zoom" role="dialog" aria-modal="true" aria-label={`${zoom.name || "Visitor"} photo`} onClick={onClose}>
         <button type="button" className="voice-zoom-close" aria-label="Close photo" onClick={onClose}>{"\u00d7"}</button>
-        {zoom.video
+        {zoom.track
+          ? <div className="voice-zoom-live" onClick={(e) => e.stopPropagation()}>
+              <VoiceVideo track={zoom.track} mirror={zoom.mirror} />
+              <span className="voice-zoom-live-tag"><i></i>LIVE</span>
+            </div>
+          : zoom.video
           ? <video src={zoom.src} poster={zoom.poster || undefined} autoPlay loop playsInline controls controlsList="nodownload noplaybackrate" disablePictureInPicture
               onContextMenu={(e) => e.preventDefault()} onClick={(e) => e.stopPropagation()} className="voice-zoom-video" />
           : <img src={zoom.src} alt={`${zoom.name || "Visitor"} full photo`} onClick={(e) => e.stopPropagation()} />}
@@ -3293,9 +3306,9 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
         </form>
       )}
       {live && (
-        <div className="vr-react-bar vr-draggable" role="group" aria-label="Reactions" {...dragUi("reactions")}>
-          <button type="button" className={`vr-chat-toggle${chatOpen ? " is-on" : ""}`} onClick={() => setChatOpen((v) => !v)} aria-pressed={chatOpen} aria-label="Write a message">{"\u{1F4AC}"}</button>
-          {VOICE_REACTIONS.map((e) => <button type="button" key={e} onClick={() => sendReaction(e)} aria-label={`Send ${e}`}>{e}</button>)}
+        <div className="vr-react-bar" role="group" aria-label="Reactions">
+          <button type="button" className={`vr-chat-toggle vr-draggable${chatOpen ? " is-on" : ""}`} onClick={() => setChatOpen((v) => !v)} aria-pressed={chatOpen} aria-label="Write a message" {...dragUi("react:chat")}>{"\u{1F4AC}"}</button>
+          {VOICE_REACTIONS.map((e) => <button type="button" key={e} className="vr-draggable" onClick={() => sendReaction(e)} aria-label={`Send ${e}`} {...dragUi(`react:${e}`)}>{e}</button>)}
         </div>
       )}
       {live ? (
@@ -5668,7 +5681,14 @@ function HomeStylesInner() {
       .vr-draggable { touch-action: none; -webkit-user-select: none; user-select: none; }
       .vr-draggable.is-dragging { z-index: 60 !important; cursor: grabbing; filter: drop-shadow(0 0 14px rgba(255, 138, 31, 0.75)); transition: none !important; }
       .vr-draggable.is-dragging * { pointer-events: none; }
-      .vr-react-bar.vr-draggable, .voice-controls.vr-draggable { position: relative; z-index: 6; }
+      .voice-controls.vr-draggable { position: relative; z-index: 6; }
+      .vr-react-bar .vr-draggable { position: relative; z-index: 6; }
+      /* ---- live camera seen big ---- */
+      .voice-zoom-live { position: relative; width: min(94vw, 720px); height: min(78svh, 900px); margin-top: 28px; border-radius: 20px; overflow: hidden; background: #000; border: 1.5px solid rgba(255, 138, 31, 0.6); box-shadow: 0 0 30px rgba(255, 106, 26, 0.45); animation: vr-reader-in 320ms cubic-bezier(.2, 1.3, .4, 1) both; }
+      .voice-zoom-live .vr-video { position: absolute; inset: 0; width: 100% !important; height: 100% !important; object-fit: contain; border-radius: 0; background: #000; }
+      .voice-zoom-live-tag { position: absolute; top: 12px; left: 12px; display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px; color: #fff; background: rgba(0, 0, 0, 0.55); font-size: 12px; font-weight: 800; letter-spacing: 0.08em; }
+      .voice-zoom-live-tag i { width: 8px; height: 8px; border-radius: 50%; background: #ff3b30; box-shadow: 0 0 8px #ff3b30; animation: online-live-pulse 1.4s ease-in-out infinite; }
+      .online-person-avatar.has-video.is-zoomable { padding: 0; border: 0; cursor: zoom-in; }
       /* ---- Wish wall ---- */
 
       .wish-overlay { z-index: 10050; }
