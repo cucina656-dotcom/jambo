@@ -2940,7 +2940,7 @@ const WISH_TEXT = {
     top: "Top", newest: "New", all: "All", metoo: "Me too", empty: "No wishes yet. Be the first!",
     pick: "Pick one first", loading: "Loading\u2026", failed: "Could not load. Try again.",
     manage: "Manage", pin: "PIN", ok: "OK", del: "Delete", done: "Done", posted: "Posted \u2728",
-    hold: "Hold your wish to delete it", only_own: "You can delete only your own wishes", deleted: "Deleted", cancel: "Cancel",
+    hold: "Tap \u{1F5D1} or hold a wish to delete it", only_own: "You can delete only your own wishes", deleted: "Deleted", cancel: "Cancel",
   },
   rw: {
     title: "\u2728 Urukuta rw'ibyifuzo",
@@ -2951,7 +2951,7 @@ const WISH_TEXT = {
     top: "Ibikunzwe", newest: "Bishya", all: "Byose", metoo: "Nanjye", empty: "Nta byifuzo biraba. Ba uwa mbere!",
     pick: "Banza uhitemo kimwe", loading: "Biratangira\u2026", failed: "Ntibyakunze. Ongera ugerageze.",
     manage: "Gucunga", pin: "PIN", ok: "Sawa", del: "Siba", done: "Birarangiye", posted: "Byoherejwe \u2728",
-    hold: "Kanda igihe kirekire ku cyifuzo cyawe kugira ngo ugisibe", only_own: "Ushobora gusiba ibyifuzo byawe gusa", deleted: "Byasibwe", cancel: "Reka",
+    hold: "Kanda \u{1F5D1} cyangwa ukande igihe kirekire ku cyifuzo kugira ngo ugisibe", only_own: "Ushobora gusiba ibyifuzo byawe gusa", deleted: "Byasibwe", cancel: "Reka",
   },
 };
 const WISH_KINDS = [
@@ -2987,8 +2987,21 @@ function WishWall({ onClose }) {
     clearTimeout(holdRef.current.timer);
     holdRef.current.timer = setTimeout(() => {
       if (navigator.vibrate) try { navigator.vibrate(30); } catch (e) { /* ignore */ }
-      if (myWishes.includes(id)) { setAskDel(id); setNote(""); } else setNote(w.only_own);
+      openAsk(id);
     }, 550);
+  };
+  // Own wish: Delete / Cancel. Someone else's wish: the owner of Gwamo can delete it with the PIN.
+  const openAsk = (id) => { setAskDel(id); setNote(""); setAskPin(""); };
+  const [askPin, setAskPin] = useState("");
+  const removeWithPin = async (id) => {
+    if (!askPin.trim()) return;
+    try {
+      const res = await fetch(`${API_URL}/api/wishes/delete`, { method: "POST", headers: { "Content-Type": "application/json", "X-Admin-Pin": askPin.trim() }, body: JSON.stringify({ id }) });
+      const json = await res.json();
+      if (!res.ok || !json.success) { setNote(json.error || w.failed); return; }
+      setPin(askPin.trim()); setPinOk(true); // stays unlocked while the wall is open
+      setAskDel(0); setData(json); setNote(w.deleted);
+    } catch (e) { setNote(w.failed); }
   };
   const endHold = () => clearTimeout(holdRef.current.timer);
   const removeMine = async (id) => {
@@ -3103,19 +3116,32 @@ function WishWall({ onClose }) {
           {!data && !error && <p className="wish-empty">{w.loading}</p>}
           {error && <p className="wish-empty">{error}</p>}
           {data && !list.length && <p className="wish-empty">{w.empty}</p>}
-          {data && list.some((x) => myWishes.includes(x.id)) && <p className="wish-hint">{w.hold}</p>}
+          {data && list.length > 0 && <p className="wish-hint">{w.hold}</p>}
           {list.map((x) => {
             const k = kindOf(x.kind);
             const mine = voted.includes(x.id);
             return (
               <div className={`wish-item is-${x.kind}${myWishes.includes(x.id) ? " is-mine" : ""}${askDel === x.id ? " is-asking" : ""}`} key={x.id}
                 onPointerDown={() => startHold(x.id)} onPointerUp={endHold} onPointerLeave={endHold} onPointerCancel={endHold}
-                onContextMenu={(e) => e.preventDefault()}>
+                onContextMenu={(e) => { e.preventDefault(); endHold(); openAsk(x.id); }}>
                 {askDel === x.id && (
-                  <div className="wish-ask" onPointerDown={(e) => e.stopPropagation()}>
-                    <button type="button" className="wish-ask-del" onClick={() => removeMine(x.id)}>{"\u{1F5D1}"} {w.del}</button>
+                  <div className="wish-ask" onPointerDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()}>
+                    {myWishes.includes(x.id) ? (
+                      <button type="button" className="wish-ask-del" onClick={() => removeMine(x.id)}>{"\u{1F5D1}"} {w.del}</button>
+                    ) : pinOk ? (
+                      <button type="button" className="wish-ask-del" onClick={() => remove(x.id).then(() => setAskDel(0))}>{"\u{1F5D1}"} {w.del}</button>
+                    ) : (
+                      <span className="wish-ask-pin">
+                        <input type="password" inputMode="numeric" autoFocus value={askPin} onChange={(e) => setAskPin(e.target.value)} placeholder={w.pin} aria-label={w.pin}
+                          onKeyDown={(e) => { if (e.key === "Enter") removeWithPin(x.id); }} />
+                        <button type="button" className="wish-ask-del" onClick={() => removeWithPin(x.id)} disabled={!askPin.trim()}>{"\u{1F5D1}"}</button>
+                      </span>
+                    )}
                     <button type="button" className="wish-ask-no" onClick={() => setAskDel(0)}>{w.cancel}</button>
                   </div>
+                )}
+                {myWishes.includes(x.id) && askDel !== x.id && (
+                  <button type="button" className="wish-trash" onPointerDown={(e) => e.stopPropagation()} onClick={() => openAsk(x.id)} aria-label={w.del}>{"\u{1F5D1}"}</button>
                 )}
                 <div className="wish-item-main">
                   <span className="wish-item-kind">{k.emoji} {w.kinds[x.kind] || ""}</span>
@@ -5128,6 +5154,13 @@ function HomeStylesInner() {
       .wish-ask button { min-height: 36px; padding: 0 16px; border: 0; border-radius: 999px; color: #fff; font: inherit; font-size: 14px; font-weight: 800; cursor: pointer; }
       .wish-ask-del { background: linear-gradient(135deg, #ff5a2a, #d9261c); }
       .wish-ask-no { background: rgba(255, 255, 255, 0.14); }
+      .wish-trash { position: absolute; top: 6px; right: 76px; width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 50%; background: rgba(0, 0, 0, 0.35); font-size: 13px; cursor: pointer; }
+      .wish-item.is-mine .wish-item-main { padding-right: 30px; }
+      .wish-ask-pin { display: flex; align-items: center; gap: 6px; }
+      .wish-ask-pin input { width: 96px; min-height: 36px; padding: 0 10px; border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 999px; outline: none; color: #fff; background: rgba(0, 0, 0, 0.5); font: inherit; font-size: 14px; }
+      .wish-ask-pin input:focus { border-color: #ff8a1f; }
+      .wish-ask-pin .wish-ask-del { padding: 0 12px; }
+      .wish-ask-pin .wish-ask-del:disabled { opacity: 0.45; }
       .wish-hint { margin: 2px 0 0; color: rgba(255, 255, 255, 0.5); font-size: 12px; text-align: center; }
       .vr-bg .vr-media-image { position: absolute; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%; object-fit: cover; display: block; background: #000; -webkit-user-drag: none; user-select: none; pointer-events: none; animation: vr-pic-in 600ms ease-out both; }
       @keyframes vr-pic-in { from { opacity: 0; transform: scale(1.03); } to { opacity: 1; transform: none; } }
