@@ -48,7 +48,7 @@ const GWAMO_TEXT = {
     profile_photo: "Photo or video", optional: "(optional)", looks_good: "Looks good.", no_photo: "A photo or a short video (15 s). None? Your country flag is used.",
     badge_photo: "Photo", badge_video: "Video",
     status_listen: ({ n }) => `\u{1F3A7} You're listening to ${n} ${n === 1 ? "person" : "people"} live`,
-    status_empty: "\u{1F319} Quiet right now. Be the first to talk!",
+    status_empty: "\u{1F319} Quiet right now. Invite somebody!",
     status_in: "\u{1F399}\uFE0F You're in \u00b7 tap the mic to speak",
     status_speaking: "\u{1F534} Your mic is on \u00b7 everyone hears you",
     empty_title: "It's quiet right now",
@@ -97,7 +97,7 @@ const GWAMO_TEXT = {
     profile_photo: "Ifoto cyangwa video", optional: "(si ngombwa)", looks_good: "Ni byiza.", no_photo: "Ifoto cyangwa video ngufi (amasegonda 15). Nta na kimwe? Hazakoreshwa ibendera ry'igihugu cyawe.",
     badge_photo: "Ifoto", badge_video: "Video",
     status_listen: ({ n }) => `\u{1F3A7} Urimo kumva abantu ${n} bari live`,
-    status_empty: "\u{1F319} Ubu hacecetse. Ba uwa mbere uvuge!",
+    status_empty: "\u{1F319} Ubu hacecetse. Tumira umuntu!",
     status_in: "\u{1F399}\uFE0F Winjiye \u00b7 kanda mikoro uvuge",
     status_speaking: "\u{1F534} Mikoro irafunguye \u00b7 bose barakumva",
     empty_title: "Ubu hacecetse",
@@ -1969,6 +1969,12 @@ function VoiceTicker({ items }) {
   );
 }
 
+function vrSmsWords(text) {
+  const out = []; let at = 0;
+  for (const m of String(text).matchAll(/\s+|[^\s]+/g)) { out.push({ text: m[0], at }); at += m[0].length; }
+  return out;
+}
+const VR_SMS_COLORS = ["#ff8a1f", "#ffd60a", "#ff4d6d", "#ffb347", "#ff9ecd", "#ff5a1f", "#ffe08a", "#ff6fae"];
 function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false }) {
   const roomLang = useContext(GwamoLangContext);
   const t = useT();
@@ -2063,6 +2069,8 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
   const [inviter, setInviter] = useState(() => (typeof window !== "undefined" ? gwamoInviterFromUrl() : ""));
   const [shareNote, setShareNote] = useState("");
   const [inviteText, setInviteText] = useState("");
+  const [inviteHidden, setInviteHidden] = useState(() => { try { return sessionStorage.getItem("gwamo-invite-hidden") === "1"; } catch (e) { return false; } });
+  const hideInvite = () => { setInviteHidden(true); try { sessionStorage.setItem("gwamo-invite-hidden", "1"); } catch (e) { /* ignore */ } };
   const [inviteCard, setInviteCard] = useState(null); // { src, file, text } picture card to share
   const [cardBusy, setCardBusy] = useState(false);
   // Live chat (messages on screen, real time, nothing stored)
@@ -3103,13 +3111,29 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
 
       <div className="vr-field">
         {!live && roomCount === 0 && people.length === 0 && (
-          <div className="vr-empty-card is-box">
-            <span className="vr-empty-glow" aria-hidden="true">{"\u{1F319}"}</span>
-            <textarea className="vr-empty-input" rows={3} maxLength={300} value={inviteText} onChange={(e) => setInviteText(e.target.value)} aria-label={t("share_invite")} />
-            {inviteText.trim() && (
-              <button type="button" className="vr-empty-send" onClick={makeInviteCard} disabled={cardBusy} aria-label={t("share_invite")}><Share2 size={18} aria-hidden="true" /></button>
-            )}
+          !inviteHidden && (
+          // Invite as an incoming SMS: the visitor types, each letter lights up in neon colours.
+          <div className="vr-sms">
+            <span className="vr-sms-moon" aria-hidden="true">{"\u{1F319}"}</span>
+            <div className="vr-sms-bubble">
+              <button type="button" className="vr-sms-x" onClick={hideInvite} aria-label="Close"><X size={15} strokeWidth={2.8} aria-hidden="true" /></button>
+              <div className="vr-sms-field">
+                <div className="vr-sms-glow" aria-hidden="true">
+                  {inviteText
+                    ? vrSmsWords(inviteText).map((part, w) => (/^\s+$/.test(part.text)
+                        ? <span key={w}>{part.text.replace(/\n/g, "\n")}</span>
+                        : <span key={w} className="vr-sms-word">{Array.from(part.text).map((ch, k) => <span key={k} className="vr-sms-ch" style={{ "--c": VR_SMS_COLORS[(part.at + k) % VR_SMS_COLORS.length] }}>{ch}</span>)}</span>))
+                    : <span className="vr-sms-dots"><i></i><i></i><i></i></span>}
+                  {"\u200b"}
+                </div>
+                <textarea className="vr-sms-input" rows={2} maxLength={300} value={inviteText} onChange={(e) => setInviteText(e.target.value)} aria-label={t("share_invite")} spellCheck={false} />
+              </div>
+              {inviteText.trim() && (
+                <button type="button" className="vr-sms-send" onClick={makeInviteCard} disabled={cardBusy} aria-label={t("share_invite")}><Share2 size={17} aria-hidden="true" /></button>
+              )}
+            </div>
           </div>
+          )
         )}
         <VoicePeople people={people} live={live || (listening && Boolean(listenPeople))} onZoom={setZoom} messages={latestByPerson} typing={typing} />
         {(inviteCard || cardBusy) && createPortal(
@@ -5516,6 +5540,32 @@ function HomeStylesInner() {
       .vr-card-share { background: linear-gradient(135deg, #ff8a1f, #e5261f); box-shadow: 0 0 18px rgba(255, 106, 26, 0.45); }
       .vr-card-save { background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.2) !important; }
       .vr-card-actions button:disabled { opacity: 0.5; }
+      /* ---- invite as an incoming SMS with neon letters ---- */
+      .vr-sms { position: absolute; left: 50%; top: 44%; z-index: 3; width: min(84%, 330px); transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: flex-start; gap: 6px; pointer-events: auto; animation: vr-sms-in 600ms cubic-bezier(.2, 1.4, .4, 1) both; }
+      .vr-sms-moon { align-self: center; font-size: 38px; line-height: 1; filter: drop-shadow(0 0 12px rgba(255, 179, 71, 0.85)); animation: vr-sms-moon 4s ease-in-out infinite; }
+      .vr-sms-bubble { position: relative; width: 100%; box-sizing: border-box; padding: 12px 46px 12px 16px; border: 1.5px solid rgba(255, 138, 31, 0.75); border-radius: 22px 22px 22px 6px;
+        background: linear-gradient(150deg, rgba(255, 255, 255, 0.10), rgba(255, 255, 255, 0.02)), rgba(14, 6, 4, 0.55);
+        box-shadow: 0 0 14px rgba(255, 106, 26, 0.55), 0 0 36px rgba(255, 60, 90, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.25); }
+      .vr-sms-bubble::after { content: ""; position: absolute; left: -9px; bottom: -1.5px; width: 16px; height: 16px; border-left: 1.5px solid rgba(255, 138, 31, 0.75); border-bottom: 1.5px solid rgba(255, 138, 31, 0.75); border-radius: 0 0 0 14px; background: transparent; }
+      .vr-sms-field { position: relative; min-height: 48px; }
+      .vr-sms-glow, .vr-sms-input { margin: 0; padding: 0; font-family: inherit; font-size: 19px; font-weight: 800; line-height: 1.3; letter-spacing: 0.01em; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; text-align: left; }
+      .vr-sms-glow { pointer-events: none; min-height: 48px; }
+      .vr-sms-input { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; outline: none; resize: none; overflow: hidden; color: transparent; background: transparent; caret-color: #ffd60a; -webkit-text-fill-color: transparent; }
+      .vr-sms-input:focus, .vr-sms-input:focus-visible { outline: none !important; border: 0 !important; box-shadow: none !important; }
+      .vr-sms-bubble:focus-within { border-color: #ffb347; box-shadow: 0 0 18px rgba(255, 138, 31, 0.75), 0 0 44px rgba(255, 60, 90, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.25); }
+      .vr-sms-input::selection { background: rgba(255, 138, 31, 0.35); }
+      .vr-sms-word { display: inline-block; white-space: nowrap; }
+      .vr-sms-ch { display: inline-block; color: var(--c); text-shadow: 0 0 6px var(--c), 0 0 16px var(--c); animation: vr-sms-ch 420ms cubic-bezier(.2, 1.6, .4, 1) both; }
+      .vr-sms-dots { display: inline-flex; gap: 6px; padding: 12px 2px; }
+      .vr-sms-dots i { width: 10px; height: 10px; border-radius: 50%; background: #ff8a1f; box-shadow: 0 0 8px #ff8a1f; animation: vr-typing-hop 1s ease-in-out infinite; }
+      .vr-sms-dots i:nth-child(2) { background: #ffd60a; box-shadow: 0 0 8px #ffd60a; animation-delay: 160ms; }
+      .vr-sms-dots i:nth-child(3) { background: #ff4d6d; box-shadow: 0 0 8px #ff4d6d; animation-delay: 320ms; }
+      .vr-sms-x { position: absolute; top: 8px; right: 8px; width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 50%; color: #fff; background: rgba(0, 0, 0, 0.45); cursor: pointer; z-index: 2; }
+      .vr-sms-send { position: absolute; right: 8px; bottom: 8px; width: 34px; height: 34px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; color: #fff; background: linear-gradient(135deg, #ff8a1f, #e5261f); box-shadow: 0 0 14px rgba(255, 106, 26, 0.7); cursor: pointer; z-index: 2; animation: vr-msg-in 300ms ease-out both; }
+      @keyframes vr-sms-in { 0% { opacity: 0; transform: translate(-50%, -40%) scale(0.85); } 100% { opacity: 1; transform: translate(-50%, -50%); } }
+      @keyframes vr-sms-ch { 0% { opacity: 0; transform: translateY(-10px) scale(0.3); filter: brightness(2.5); } 60% { opacity: 1; transform: translateY(1px) scale(1.25); } 100% { opacity: 1; transform: none; filter: none; } }
+      @keyframes vr-sms-moon { 0%, 100% { transform: translateY(0) rotate(-6deg); } 50% { transform: translateY(-4px) rotate(4deg); } }
+      @media (prefers-reduced-motion: reduce) { .vr-sms, .vr-sms-ch, .vr-sms-moon, .vr-sms-dots i { animation: none; } }
       /* ---- Wish wall ---- */
 
       .wish-overlay { z-index: 10050; }
