@@ -1446,8 +1446,8 @@ async function gwamoMediaPrune(keepUrls) {
 const GW_CARD_W = 1600, GW_CARD_H = 1000;
 const GW_CARD_FONT = '"DM Sans", "Poppins", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif';
 const GW_CARD_TEXT = {
-  en: { t1: "Talk live and make", t2: "new friends", sub1: "Join the live conversation on Gwamo:", sub2: "hear, share and meet new people." },
-  rw: { t1: "Vuga live kandi", t2: "ubone inshuti nshya", sub1: "Injira mu kiganiro kiri live kuri Gwamo:", sub2: "umva, usangize kandi uhure n'abantu bashya." },
+  en: { t1: "Talk Live or", t2: "Chat by SMS!", sub1: "Enter your phone number, upload a photo", sub2: "or let it, and connect." },
+  rw: { t1: "Vugana live ukoresheje", t2: "telefoni", sub1: "shyiramo nomero:", sub2: "shyiraho ifoto cg ubyihorere ubundi u connect." },
 };
 function gwRound(ctx, x, y, w, h, r) {
   ctx.beginPath();
