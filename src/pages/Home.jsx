@@ -970,6 +970,14 @@ function vrShort(text) {
   const sp = cut.lastIndexOf(" ");
   return { short: (sp > 10 ? cut.slice(0, sp) : cut).replace(/[\s.,!?;:]+$/, ""), more: true };
 }
+// Neon letters in mixed colours (same look as the invite SMS bubble).
+function VrNeon({ text, start = 0, pop = false }) {
+  return vrSmsWords(text).map((part, w) => (/^\s+$/.test(part.text)
+    ? <span key={w}>{part.text}</span>
+    : <span key={w} className="vr-sms-word">{Array.from(part.text).map((ch, k) => (
+      <span key={k} className={pop ? "vr-sms-ch" : "vr-neon-ch"} style={{ "--c": VR_SMS_COLORS[(start + part.at + k) % VR_SMS_COLORS.length] }}>{ch}</span>
+    ))}</span>));
+}
 function VrBricks({ text }) {
   const all = useMemo(() => vrBrickPages(text), [text]);
   const pages = useMemo(() => {
@@ -988,7 +996,7 @@ function VrBricks({ text }) {
   const words = pages[Math.min(page, pages.length - 1)] || [];
   return (
     <span className="vr-bricks" key={page} aria-hidden="true">
-      {words.map((w, k) => <span className="vr-brick" key={k} style={{ "--k": k }}>{w}</span>)}
+      {words.map((w, k) => <span className="vr-brick" key={k} style={{ "--k": k }}><VrNeon text={w} start={k * 3} /></span>)}
       {cut && page === pages.length - 1 && <span className="vr-brick vr-bolt" style={{ "--k": words.length }}>{"\u26A1"}</span>}
       {pages.length > 1 && !cut && <span className="vr-brick-page">{page + 1}/{pages.length}</span>}
     </span>
@@ -1099,7 +1107,7 @@ function VoicePeople({ people, live, onZoom, messages = {}, typing = {} }) {
                     )}
                     {isFresh
                       ? <VrBricks text={m.text} />
-                      : <span className="vr-msg-text">{sh.short}{sh.more && <>{"....."}<span className="vr-msg-bolt" aria-hidden="true">{"\u26A1"}</span></>}</span>}
+                      : <span className="vr-msg-text"><VrNeon text={sh.short} />{sh.more && <>{"....."}<span className="vr-msg-bolt" aria-hidden="true">{"\u26A1"}</span></>}</span>}
                     {open && <span className="vr-msg-time">{new Date(m.at || Date.now()).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} {"\u00b7"} gwamo.com</span>}
                   </button>
                 );
@@ -1122,7 +1130,7 @@ function VoicePeople({ people, live, onZoom, messages = {}, typing = {} }) {
               </span>
               <span className="vr-reader-bolt" aria-hidden="true">{"\u26A1"}</span>
             </div>
-            <p className="vr-reader-text">{reading.m.text}</p>
+            <p className="vr-reader-text"><VrNeon text={reading.m.text} /></p>
             <span className="vr-msg-time">{new Date(reading.m.at || Date.now()).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} {"\u00b7"} gwamo.com</span>
           </div>
         </div>,
@@ -3202,9 +3210,13 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
       <div className="vr-sr" aria-live="polite">{chat.length ? `${chat[chat.length - 1].name}: ${chat[chat.length - 1].text}` : ""}</div>
       {live && chatOpen && (
         <form className="vr-chat-input" onSubmit={sendChat}>
-          <textarea rows={1} value={chatText} maxLength={VOICE_CHAT_MAX} onChange={(e) => { setChatText(e.target.value); const el = e.target; el.style.height = "auto"; el.style.height = `${Math.min(el.scrollHeight, 64)}px`; }}
-            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendChat(e); e.target.style.height = ""; } }}
-            placeholder={t("chat_placeholder")} autoFocus enterKeyHint="send" aria-label={t("chat_placeholder")} />
+          <div className="vr-neon-field">
+            <div className="vr-neon-glow" aria-hidden="true">{chatText ? <VrNeon text={chatText} pop /> : null}{"\u200b"}</div>
+            <textarea rows={1} value={chatText} maxLength={VOICE_CHAT_MAX} onChange={(e) => { setChatText(e.target.value); const el = e.target; el.style.height = "auto"; el.style.height = `${Math.min(el.scrollHeight, 64)}px`; }}
+              onScroll={(e) => { const g = e.target.previousSibling; if (g) g.scrollTop = e.target.scrollTop; }}
+              onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendChat(e); e.target.style.height = ""; } }}
+              placeholder={t("chat_placeholder")} autoFocus enterKeyHint="send" aria-label={t("chat_placeholder")} spellCheck={false} />
+          </div>
           {chatText.length > VOICE_CHAT_MAX - 200 && <span className="vr-chat-count">{VOICE_CHAT_MAX - chatText.length}</span>}
           <button type="submit" disabled={!chatText.trim()}>{t("chat_send")}</button>
         </form>
@@ -5548,10 +5560,9 @@ function HomeStylesInner() {
       .vr-sms { position: absolute; left: 50%; top: 14px; z-index: 40; width: min(90%, 360px); transform: translateX(-50%); display: flex; align-items: center; gap: 8px; pointer-events: auto; animation: vr-sms-in 600ms cubic-bezier(.2, 1.4, .4, 1) both; }
       .vr-sms-side { flex: 0 0 auto; display: flex; flex-direction: column; gap: 10px; }
       .vr-sms-moon { align-self: center; font-size: 38px; line-height: 1; filter: drop-shadow(0 0 12px rgba(255, 179, 71, 0.85)); animation: vr-sms-moon 4s ease-in-out infinite; }
-      .vr-sms-bubble { position: relative; flex: 1 1 auto; min-width: 0; box-sizing: border-box; padding: 12px 16px; border: 1.5px solid rgba(255, 138, 31, 0.75); border-radius: 22px 22px 22px 6px;
+      .vr-sms-bubble { position: relative; flex: 1 1 auto; min-width: 0; box-sizing: border-box; padding: 12px 16px; border: 1.5px solid rgba(255, 138, 31, 0.75); border-radius: 22px;
         background: linear-gradient(150deg, rgba(255, 255, 255, 0.10), rgba(255, 255, 255, 0.02)), rgba(14, 6, 4, 0.55);
         box-shadow: 0 0 14px rgba(255, 106, 26, 0.55), 0 0 36px rgba(255, 60, 90, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.25); }
-      .vr-sms-bubble::after { content: ""; position: absolute; left: -9px; bottom: -1.5px; width: 16px; height: 16px; border-left: 1.5px solid rgba(255, 138, 31, 0.75); border-bottom: 1.5px solid rgba(255, 138, 31, 0.75); border-radius: 0 0 0 14px; background: transparent; }
       .vr-sms-field { position: relative; min-height: 48px; }
       .vr-sms-glow, .vr-sms-input { margin: 0; padding: 0; font-family: inherit; font-size: 19px; font-weight: 800; line-height: 1.3; letter-spacing: 0.01em; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; text-align: left; }
       .vr-sms-glow { pointer-events: none; min-height: 48px; }
@@ -5572,6 +5583,16 @@ function HomeStylesInner() {
       @keyframes vr-sms-ch { 0% { opacity: 0; transform: translateY(-10px) scale(0.3); filter: brightness(2.5); } 60% { opacity: 1; transform: translateY(1px) scale(1.25); } 100% { opacity: 1; transform: none; filter: none; } }
       @keyframes vr-sms-moon { 0%, 100% { transform: translateY(0) rotate(-6deg); } 50% { transform: translateY(-4px) rotate(4deg); } }
       @media (prefers-reduced-motion: reduce) { .vr-sms, .vr-sms-ch, .vr-sms-moon, .vr-sms-dots i { animation: none; } }
+      /* ---- neon letters in live messages ---- */
+      .vr-neon-ch { color: var(--c); text-shadow: 0 0 4px var(--c), 0 0 10px var(--c); }
+      .vr-brick .vr-neon-ch { text-shadow: 0 0 3px var(--c), 0 0 8px var(--c); }
+      .vr-reader-text .vr-sms-word { display: inline; white-space: normal; }
+      .vr-msg-text .vr-sms-word { display: inline; white-space: nowrap; }
+      .vr-neon-field { position: relative; flex: 1 1 auto; min-width: 0; display: flex; }
+      .vr-neon-field textarea { position: relative; z-index: 1; width: 100%; color: transparent !important; -webkit-text-fill-color: transparent; caret-color: #ffd60a; background: transparent !important; font-weight: 700 !important; }
+      .vr-neon-field textarea::placeholder { color: rgba(255, 255, 255, 0.5); -webkit-text-fill-color: rgba(255, 255, 255, 0.5); font-weight: 500; }
+      .vr-neon-field textarea:focus { border-color: #ffb347 !important; box-shadow: 0 0 14px rgba(255, 138, 31, 0.6), 0 0 30px rgba(255, 60, 90, 0.25); }
+      .vr-neon-glow { position: absolute; inset: 0; z-index: 0; box-sizing: border-box; padding: 9px 14px; border: 1px solid transparent; border-radius: 20px; background: rgba(17, 8, 5, 0.85); font-size: 16px; font-weight: 700; line-height: 1.35; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; overflow: hidden; pointer-events: none; text-align: left; }
       /* ---- Wish wall ---- */
 
       .wish-overlay { z-index: 10050; }
