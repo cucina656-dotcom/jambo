@@ -243,7 +243,7 @@ function Home() {
     <GwamoLangContext.Provider value={lang}>
     <div className={`home-page${activeCategory === "social-life" ? " is-social-life-mode" : ""}`}>
       <GwamoTopBar onOpenInfo={setShowInfoModal} lang={lang} onLang={chooseLang} page={activeCategory === "online" ? "room" : "friends"}
-        onAddMedia={() => { if (activeCategory !== "online") openTab("online"); setMediaAsk(true); }} onOpenWishes={() => setShowWishes(true)} onHome={() => openTab("online")} />
+        onAddMedia={() => { if (activeCategory !== "online") openTab("online"); setMediaAsk(true); }} onOpenWishes={() => setShowWishes(true)} />
       {activeCategory === "online" ? <OnlineVoiceLanding mediaAsk={mediaAsk} onMediaAskDone={() => setMediaAsk(false)} clean={cleanView} /> : <SocialLifeLanding lang={lang} />}
       {showInfoModal && <InfoModal topic={showInfoModal} onClose={() => setShowInfoModal(null)} />}
       {showWishes && <WishWall onClose={() => setShowWishes(false)} />}
@@ -272,12 +272,12 @@ function Home() {
               <button
                 type="button"
                 key={tab.key}
-                className={`bottom-nav-item${tab.key === "online" ? (showWishes ? " is-active" : "") : isActive ? " is-active" : ""}`}
-                onClick={() => (tab.key === "online" ? setShowWishes(true) : openTab(tab.key))}
-                aria-current={tab.key !== "online" && isActive ? "page" : undefined}
+                className={`bottom-nav-item${isActive ? " is-active" : ""}`}
+                onClick={() => openTab(tab.key)}
+                aria-current={isActive ? "page" : undefined}
               >
                 {tab.key === "online" ? (
-                  <span className="bottom-nav-icon bottom-nav-tv bottom-nav-wish">{tabText.wish_menu}</span>
+                  <span className="bottom-nav-icon bottom-nav-tv">Intel</span>
                 ) : (
                   <>
                     <span className="bottom-nav-icon" aria-hidden="true">{tab.emoji}</span>
@@ -375,7 +375,7 @@ function GwamoPresence({ page }) {
   );
 }
 
-const GwamoTopBar = memo(function GwamoTopBar({ onOpenInfo, lang, onLang, page, onAddMedia, onOpenWishes, onHome }) {
+const GwamoTopBar = memo(function GwamoTopBar({ onOpenInfo, lang, onLang, page, onAddMedia, onOpenWishes }) {
   const t = useT();
   const [showMenu, setShowMenu] = useState(false);
   const closeMenu = () => setShowMenu(false);
@@ -384,7 +384,7 @@ const GwamoTopBar = memo(function GwamoTopBar({ onOpenInfo, lang, onLang, page, 
     <header className="feedx-topbar">
       <div className="feedx-topbar-inner">
         <div className="gwamo-brand">
-          <h1 className="feedx-logo" onClick={onHome} style={onHome ? { cursor: "pointer" } : undefined}>Gwamo</h1>
+          <h1 className="feedx-logo">Gwamo</h1>
           <GwamoPresence page={page} />
           <span className="gwamo-tagline">{t("tagline")}</span>
         </div>
@@ -402,6 +402,7 @@ const GwamoTopBar = memo(function GwamoTopBar({ onOpenInfo, lang, onLang, page, 
                 ))}
               </div>
               {onAddMedia && <button type="button" className="dropdown-item" onClick={() => { closeMenu(); onAddMedia(); }}><Music size={18} aria-hidden="true" />{t("add_media")}</button>}
+              {onOpenWishes && <button type="button" className="dropdown-item" onClick={() => { closeMenu(); onOpenWishes(); }}><Sparkles size={18} aria-hidden="true" />{t("wish_menu")}</button>}
               <button type="button" className="dropdown-item" onClick={open("about")}><Info size={18} aria-hidden="true" />{t("menu_about")}</button>
               <button type="button" className="dropdown-item" onClick={open("help")}><HelpCircle size={18} aria-hidden="true" />{t("menu_help")}</button>
               <button type="button" className="dropdown-item" onClick={open("privacy")}><ShieldCheck size={18} aria-hidden="true" />{t("menu_privacy")}</button>
@@ -1160,60 +1161,6 @@ function sheetFocusIn(e) {
   if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) setTimeout(() => { try { t.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (err) { /* ignore */ } }, 300);
 }
 
-// ---- Pictures for the background: every format works ----
-// Phones and browsers show JPG/PNG/WebP/GIF/AVIF/SVG directly. iPhone HEIC/HEIF and TIFF are turned into JPEG here first,
-// and very big photos are made smaller so they open fast.
-const GW_PIC_MAX_SIDE = 2560;
-function gwamoIsImageFile(f) {
-  return Boolean(f) && (String(f.type || "").startsWith("image/") || /\.(jpe?g|jfif|png|webp|gif|avif|heic|heif|bmp|tiff?|svg|ico)$/i.test(f.name || ""));
-}
-async function gwamoDecodePicture(f) {
-  const name = String(f.name || "").toLowerCase();
-  const type = String(f.type || "").toLowerCase();
-  try { return await createImageBitmap(f); } catch (e) { /* not a format this browser opens by itself */ }
-  if (/heic|heif/.test(type) || /\.(heic|heif)$/.test(name)) {
-    const mod = await import("heic2any");
-    const out = await (mod.default || mod)({ blob: f, toType: "image/jpeg", quality: 0.9 });
-    return createImageBitmap(Array.isArray(out) ? out[0] : out);
-  }
-  if (/tiff?/.test(type) || /\.tiff?$/.test(name)) {
-    const mod = await import("utif");
-    const UTIF = mod.default || mod;
-    const buf = await f.arrayBuffer();
-    const ifds = UTIF.decode(buf);
-    UTIF.decodeImage(buf, ifds[0]);
-    const rgba = UTIF.toRGBA8(ifds[0]);
-    return createImageBitmap(new ImageData(new Uint8ClampedArray(rgba), ifds[0].width, ifds[0].height));
-  }
-  // last try: let an <img> open it
-  return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(f);
-    const img = new Image();
-    img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
-    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("This picture format can't be opened. Try JPG or PNG.")); };
-    img.src = url;
-  });
-}
-async function gwamoPreparePicture(f) {
-  const type = String(f.type || "").toLowerCase();
-  const name = String(f.name || "picture");
-  // Moving GIFs and SVG drawings stay as they are (turning them into JPEG would stop them moving / blur them).
-  if (type === "image/gif" || /\.gif$/i.test(name) || type === "image/svg+xml" || /\.svg$/i.test(name)) return f;
-  const pic = await gwamoDecodePicture(f);
-  const w = pic.width || pic.naturalWidth, h = pic.height || pic.naturalHeight;
-  const easy = /^image\/(jpeg|png|webp)$/.test(type) && Math.max(w, h) <= GW_PIC_MAX_SIDE && f.size <= 2.5 * 1024 * 1024;
-  if (easy) return f; // already a small, common picture
-  const scale = Math.min(1, GW_PIC_MAX_SIDE / Math.max(w, h));
-  const c = document.createElement("canvas");
-  c.width = Math.max(1, Math.round(w * scale)); c.height = Math.max(1, Math.round(h * scale));
-  const ctx = c.getContext("2d");
-  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, c.width, c.height);
-  ctx.drawImage(pic, 0, 0, c.width, c.height);
-  const blob = await new Promise((res) => c.toBlob(res, "image/jpeg", 0.88));
-  if (!blob) throw new Error("Could not prepare this picture.");
-  return new File([blob], name.replace(/\.[^.]+$/, "") + ".jpg", { type: "image/jpeg" });
-}
-
 function VoiceMediaAdmin({ items, roomSlug, roomLabel, onClose, onChanged }) {
   const sheetVp = useSheetViewport();
   const [pin, setPin] = useState("");
@@ -1259,8 +1206,7 @@ function VoiceMediaAdmin({ items, roomSlug, roomLabel, onClose, onChanged }) {
     if (!f) { setFile(null); return; }
     const isVideo = f.type.startsWith("video/");
     const isAudio = f.type.startsWith("audio/") || /\.(mp3|m4a|aac|ogg|wav)$/i.test(f.name);
-    const isImage = gwamoIsImageFile(f);
-    if (!isVideo && !isAudio && !isImage) { setErr("Choose a video (MP4, WebM, MOV), a music file (MP3, M4A, AAC, OGG, WAV) or a picture (JPG, PNG, WebP, GIF, HEIC, AVIF…)."); setFile(null); return; }
+    if (!isVideo && !isAudio) { setErr("Choose a video (MP4, WebM, MOV) or a music file (MP3, M4A, AAC, OGG, WAV)."); setFile(null); return; }
     setFile(f);
     if (!name) setName(f.name.replace(/\.[^.]+$/, "").slice(0, 80));
   };
@@ -1282,12 +1228,10 @@ function VoiceMediaAdmin({ items, roomSlug, roomLabel, onClose, onChanged }) {
   });
 
   const upload = async () => {
-    const fileRaw = file;
-    if (!file) { setErr("Choose a video, music or picture first."); return; }
+    if (!file) { setErr("Choose a video or music file first."); return; }
     setBusy(true); setErr(""); setPct(0);
     let started = null;
     try {
-      const file = gwamoIsImageFile(fileRaw) ? await gwamoPreparePicture(fileRaw) : fileRaw;
       started = await call("/api/voice/media/upload/start", { filename: file.name, type: file.type, room: roomSlug || "general" }, true);
       const total = file.size;
       const count = Math.max(1, Math.ceil(total / VOICE_UPLOAD_PIECE));
@@ -1344,7 +1288,7 @@ function VoiceMediaAdmin({ items, roomSlug, roomLabel, onClose, onChanged }) {
       <div className={`voice-sheet-backdrop${sheetVp && sheetVp.height < 430 ? " is-compact" : ""}`} style={sheetVp} onFocus={sheetFocusIn} onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
         <div className="voice-sheet" role="dialog" aria-modal="true" aria-label="Add media">
           <div className="voice-sheet-head">
-            <h2>Add media</h2>
+            <h2>{authed ? `Music & video \u00b7 ${roomLabel || "this room"}` : `Add media \u00b7 ${roomLabel || "this room"}`}</h2>
             <button type="button" className="voice-sheet-close" aria-label="Close" onClick={onClose} disabled={busy}>{"\u2715"}</button>
           </div>
           <div className="voice-sheet-body">
@@ -1352,7 +1296,7 @@ function VoiceMediaAdmin({ items, roomSlug, roomLabel, onClose, onChanged }) {
               <form className="voice-form" onSubmit={verify}>
                 <label className="voice-label" htmlFor="vr-pin">Enter the PIN used for Romantic Stories media</label>
                 <input id="vr-pin" className="voice-input" type="password" inputMode="numeric" autoComplete="off" autoFocus value={pin} onChange={(e) => setPin(e.target.value)} placeholder="PIN" />
-                <p className="voice-privacy">Only people with this PIN can add or remove media.</p>
+                <p className="voice-privacy">Only people with this PIN can add or remove media. Each room has its own media.</p>
               </form>
             ) : (
               <div className="voice-form">
@@ -1362,13 +1306,13 @@ function VoiceMediaAdmin({ items, roomSlug, roomLabel, onClose, onChanged }) {
                 </div>
                 {mode === "file" ? (
                   <>
-                    <label className="voice-photo-btn vr-file-btn" htmlFor={fileId}>{file ? `\u2713 ${file.name}` : "\uFF0B Choose video, music or picture"}</label>
-                    <input id={fileId} type="file" accept="video/mp4,video/webm,video/quicktime,audio/*,.mp3,.m4a,.aac,.ogg,.wav,image/*,.heic,.heif,.avif,.tif,.tiff,.bmp,.svg,.jfif,.ico" onChange={pick} hidden />
+                    <label className="voice-photo-btn vr-file-btn" htmlFor={fileId}>{file ? `\u2713 ${file.name}` : "\uFF0B Choose video or music"}</label>
+                    <input id={fileId} type="file" accept="video/mp4,video/webm,video/quicktime,audio/*,.mp3,.m4a,.aac,.ogg,.wav" onChange={pick} hidden />
                   </>
                 ) : (
                   <>
-                    <label className="voice-label" htmlFor="vr-link">YouTube link, or a link to a music, video or picture file</label>
-                    <input id="vr-link" className="voice-input" type="url" inputMode="url" autoComplete="off" value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://youtu.be/… or https://…/photo.jpg" />
+                    <label className="voice-label" htmlFor="vr-link">YouTube link or music/video file link</label>
+                    <input id="vr-link" className="voice-input" type="url" inputMode="url" autoComplete="off" value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://youtu.be/… or https://…/song.mp3" />
                   </>
                 )}
                 <label className="voice-label" htmlFor="vr-name">Title <small>(optional)</small></label>
@@ -1376,11 +1320,11 @@ function VoiceMediaAdmin({ items, roomSlug, roomLabel, onClose, onChanged }) {
                 {busy && pct > 0 && <div className="vr-progress" aria-label="Upload progress"><span style={{ width: `${pct}%` }} /></div>}
                 {items.length > 0 && (
                   <div className="vr-media-list">
-                    <strong>Playing now ({items.length})</strong>
+                    <strong>Playing in {roomLabel || "this room"} ({items.length})</strong>
                     {items.map((it) => (
                       <div className="vr-media-row" key={it.id}>
-                        <span aria-hidden="true">{it.kind === "youtube" ? "\u25B6\uFE0F" : it.kind === "video" ? "\u{1F3AC}" : it.kind === "image" ? "\u{1F5BC}\uFE0F" : "\u{1F3B5}"}</span>
-                        <span className="vr-media-row-name">{it.name || (it.kind === "audio" ? "Music" : it.kind === "image" ? "Picture" : "Video")}</span>
+                        <span aria-hidden="true">{it.kind === "youtube" ? "\u25B6\uFE0F" : it.kind === "video" ? "\u{1F3AC}" : "\u{1F3B5}"}</span>
+                        <span className="vr-media-row-name">{it.name || (it.kind === "audio" ? "Music" : "Video")}</span>
                         <button type="button" className="voice-link" onClick={() => remove(it.id)} disabled={busy}>Remove</button>
                       </div>
                     ))}
@@ -1394,8 +1338,8 @@ function VoiceMediaAdmin({ items, roomSlug, roomLabel, onClose, onChanged }) {
             {!authed
               ? <button type="button" className="online-join-button" onClick={verify} disabled={busy}>{busy ? "Checking…" : "Continue"}</button>
               : mode === "link"
-                ? <button type="button" className="online-join-button" onClick={addLink} disabled={busy || !link.trim()}>{busy ? "Adding…" : "Add link"}</button>
-                : <button type="button" className="online-join-button" onClick={upload} disabled={busy || !file}>{busy ? (pct > 0 && pct < 100 ? `Uploading ${pct}%` : file && file.type.startsWith("image/") && pct === 0 ? "Preparing picture…" : "Uploading…") : "Add"}</button>}
+                ? <button type="button" className="online-join-button" onClick={addLink} disabled={busy || !link.trim()}>{busy ? "Adding…" : `Add link to ${roomLabel || "the room"}`}</button>
+                : <button type="button" className="online-join-button" onClick={upload} disabled={busy || !file}>{busy ? (pct > 0 && pct < 100 ? `Uploading ${pct}%` : "Uploading…") : `Add to ${roomLabel || "the room"}`}</button>}
           </div>
         </div>
       </div>
@@ -1774,7 +1718,6 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
   const [guideStep, setGuideStep] = useState(() => { try { return localStorage.getItem(GWAMO_GUIDE_KEY) ? 0 : 1; } catch (e) { return 0; } });
   const [inviter, setInviter] = useState(() => (typeof window !== "undefined" ? gwamoInviterFromUrl() : ""));
   const [shareNote, setShareNote] = useState("");
-  const [inviteText, setInviteText] = useState("");
   // Live chat (messages on screen, real time, nothing stored)
   const [chat, setChat] = useState([]);
   const [chatOpen, setChatOpen] = useState(false);
@@ -2294,20 +2237,19 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
       if (roomRef.current) setParticipants(voiceSnapshot(roomRef.current, profileRef.current));
     }
   };
-  const shareLive = async (message) => {
-    const note = typeof message === "string" ? message : ""; // the visitor's own invite words (empty-room box)
+  const shareLive = async () => {
     const slug = gwamoInviteSlug(username || profileRef.current?.username || "");
     const url = `${window.location.origin}${slug ? `/i/${encodeURIComponent(slug)}` : "/live"}`;
     // Share the link only (no extra text).
     try {
-      if (navigator.share) { await navigator.share(note ? { text: note, url } : { url }); return; }
+      if (navigator.share) { await navigator.share({ url }); return; }
     } catch (e) { if (e?.name === "AbortError") return; }
     try {
-      await navigator.clipboard.writeText(note ? `${note} ${url}` : url);
+      await navigator.clipboard.writeText(url);
       setShareNote(t("share_copied"));
       setTimeout(() => setShareNote(""), 2200);
     } catch (e) { /* ignore */ }
-    window.open(`https://wa.me/?text=${encodeURIComponent(note ? `${note} ${url}` : url)}`, "_blank", "noopener");
+    window.open(`https://wa.me/?text=${encodeURIComponent(url)}`, "_blank", "noopener");
   };
   const finishGuide = () => { setGuideStep(0); try { localStorage.setItem(GWAMO_GUIDE_KEY, "1"); } catch (e) { /* ignore */ } };
 
@@ -2608,13 +2550,7 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
   const currentRoom = roomFromList || voiceRoomLabel((joinedRoom && joinedRoom.slug === roomSlug ? joinedRoom : null) || (roomSlug === "general" ? VOICE_FALLBACK_ROOM : { ...VOICE_FALLBACK_ROOM, slug: roomSlug, name: roomSlug }), roomLang);
   const roomLabel = `${currentRoom.emoji ? `${currentRoom.emoji} ` : ""}${currentRoom.name}`;
   const roomCount = live ? participants.length : (roomInfo.count ?? roomFromList?.count ?? null);
-  const mediaIcon = currentMedia && currentMedia.kind === "image" ? "\u{1F5BC}\uFE0F" : currentMedia && currentMedia.kind !== "audio" ? "\u{1F3AC}" : "\u{1F3B5}";
-  // A picture stays 12 s, then the next item comes (when there is more than one, and not paused).
-  useEffect(() => {
-    if (!currentMedia || currentMedia.kind !== "image" || mediaItems.length < 2 || userPaused) return undefined;
-    const timer = setTimeout(nextMedia, 12000);
-    return () => clearTimeout(timer);
-  }, [currentMedia && currentMedia.id, mediaItems.length, userPaused]); // eslint-disable-line react-hooks/exhaustive-deps
+  const mediaIcon = currentMedia && currentMedia.kind !== "audio" ? "\u{1F3AC}" : "\u{1F3B5}";
 
   const entrySheet = (
     <VoicePortal>
@@ -2690,9 +2626,6 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
           currentMedia.kind === "youtube" ? (
             <VoiceYouTubeBg key={currentMedia.id} url={currentMedia.url} soundOn={mediaOn} quiet={ytQuiet}
               loop={mediaItems.length < 2} onEnded={nextMedia} onError={() => setMediaFailed(true)} paused={userPaused} apiRef={ytApiRef} />
-          ) : currentMedia.kind === "image" ? (
-            <img key={currentMedia.id} className="vr-media-image" src={currentMedia.url} alt="" draggable={false} decoding="async"
-              onContextMenu={(e) => e.preventDefault()} onError={() => setMediaFailed(true)} />
           ) : currentMedia.kind === "video" ? (
             <video key={currentMedia.id} ref={mediaRef} className="vr-media-video" src={currentMedia.url} autoPlay muted playsInline webkit-playsinline="true" preload="auto"
               controlsList="nodownload noplaybackrate noremoteplayback" disablePictureInPicture disableRemotePlayback draggable={false} onContextMenu={(e) => e.preventDefault()}
@@ -2720,7 +2653,7 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
           : <audio key={`warm-${nextUp.id}`} className="vr-media-warm" src={nextUp.url} preload="auto" muted aria-hidden="true" />)}
         {mediaFailed && (
           <div className="vr-media-error" role="status">
-            This {currentMedia && currentMedia.kind === "video" ? "video" : currentMedia && currentMedia.kind === "image" ? "picture" : "music"} could not {currentMedia && currentMedia.kind === "image" ? "open" : "play"}.
+            This {currentMedia && currentMedia.kind === "video" ? "video" : "music"} could not play.
             {mediaItems.length > 1 && <button type="button" onClick={nextMedia}>Play next</button>}
           </div>
         )}
@@ -2777,19 +2710,18 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
 
       <div className="vr-field">
         {!live && roomCount === 0 && people.length === 0 && (
-          <div className="vr-empty-card is-box">
+          <div className="vr-empty-card">
             <span className="vr-empty-glow" aria-hidden="true">{"\u{1F319}"}</span>
-            <textarea className="vr-empty-input" rows={3} maxLength={300} value={inviteText} onChange={(e) => setInviteText(e.target.value)} aria-label={t("share_invite")} />
-            {inviteText.trim() && (
-              <button type="button" className="vr-empty-send" onClick={() => shareLive(inviteText.trim())} aria-label={t("share_invite")}><Share2 size={18} aria-hidden="true" /></button>
-            )}
+            <strong>{t("empty_title")}</strong>
+            <p>{t("empty_body")}</p>
+            <button type="button" className="vr-empty-share" onClick={shareLive}><Share2 size={16} aria-hidden="true" /> {t("share_invite")}</button>
           </div>
         )}
         <VoicePeople people={people} live={live || (listening && Boolean(listenPeople))} onZoom={setZoom} messages={latestByPerson} typing={typing} />
       </div>
 
 
-      {((currentMedia && currentMedia.kind !== "image" && !soundOn && !mediaFailed) || (listenBlocked && phase === "entry")) && (
+      {((currentMedia && !soundOn && !mediaFailed) || (listenBlocked && phase === "entry")) && (
         <div className="vr-sound-row"><button type="button" className="vr-sound-btn" onClick={() => { setSoundOn(true); listenRef.current?.startAudio().catch(() => {}); }}>{"\u{1F50A}"} {t("tap_for_sound")}</button></div>
       )}
 
@@ -2815,7 +2747,7 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
             }}
             canNext={mediaItems.length > 1} onNext={nextMedia}
             muted={!mediaOn}
-            onToggleMute={currentMedia.kind === "image" ? undefined : () => {
+            onToggleMute={() => {
               if (!soundOn) { setSoundOn(true); setMediaMuted(false); listenRef.current?.startAudio().catch(() => {}); return; }
               setMediaMuted((v) => !v);
             }}
@@ -2940,7 +2872,6 @@ const WISH_TEXT = {
     top: "Top", newest: "New", all: "All", metoo: "Me too", empty: "No wishes yet. Be the first!",
     pick: "Pick one first", loading: "Loading\u2026", failed: "Could not load. Try again.",
     manage: "Manage", pin: "PIN", ok: "OK", del: "Delete", done: "Done", posted: "Posted \u2728",
-    hold: "Hold your wish to delete it", only_own: "You can delete only your own wishes", deleted: "Deleted", cancel: "Cancel",
   },
   rw: {
     title: "\u2728 Urukuta rw'ibyifuzo",
@@ -2951,7 +2882,6 @@ const WISH_TEXT = {
     top: "Ibikunzwe", newest: "Bishya", all: "Byose", metoo: "Nanjye", empty: "Nta byifuzo biraba. Ba uwa mbere!",
     pick: "Banza uhitemo kimwe", loading: "Biratangira\u2026", failed: "Ntibyakunze. Ongera ugerageze.",
     manage: "Gucunga", pin: "PIN", ok: "Sawa", del: "Siba", done: "Birarangiye", posted: "Byoherejwe \u2728",
-    hold: "Kanda igihe kirekire ku cyifuzo cyawe kugira ngo ugisibe", only_own: "Ushobora gusiba ibyifuzo byawe gusa", deleted: "Byasibwe", cancel: "Reka",
   },
 };
 const WISH_KINDS = [
@@ -2962,7 +2892,6 @@ const WISH_KINDS = [
   { key: "pay", emoji: "\u{1F4B0}" },
 ];
 const WISH_VOTED_KEY = "gwamo-wish-voted";
-const WISH_MINE_KEY = "gwamo-wish-mine";
 function WishWall({ onClose }) {
   useEscapeToClose(onClose);
   const lang = useContext(GwamoLangContext);
@@ -2980,29 +2909,6 @@ function WishWall({ onClose }) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
   const [voted, setVoted] = useState(() => { try { return JSON.parse(localStorage.getItem(WISH_VOTED_KEY) || "[]"); } catch (e) { return []; } });
-  const [myWishes, setMyWishes] = useState(() => { try { return JSON.parse(localStorage.getItem(WISH_MINE_KEY) || "[]"); } catch (e) { return []; } });
-  const [askDel, setAskDel] = useState(0);
-  const holdRef = useRef({ timer: 0 });
-  const startHold = (id) => {
-    clearTimeout(holdRef.current.timer);
-    holdRef.current.timer = setTimeout(() => {
-      if (navigator.vibrate) try { navigator.vibrate(30); } catch (e) { /* ignore */ }
-      if (myWishes.includes(id)) { setAskDel(id); setNote(""); } else setNote(w.only_own);
-    }, 550);
-  };
-  const endHold = () => clearTimeout(holdRef.current.timer);
-  const removeMine = async (id) => {
-    setAskDel(0);
-    try {
-      const res = await fetch(`${API_URL}/api/wishes/delete`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, vid: gwamoPresenceId() }) });
-      const json = await res.json();
-      if (!res.ok || !json.success) { setNote(json.error || w.failed); return; }
-      const next = myWishes.filter((x) => x !== id);
-      setMyWishes(next);
-      try { localStorage.setItem(WISH_MINE_KEY, JSON.stringify(next)); } catch (e) { /* private mode */ }
-      setData(json); setNote(w.deleted);
-    } catch (e) { setNote(w.failed); }
-  };
   const [manage, setManage] = useState(false);
   const [pin, setPin] = useState("");
   const [pinOk, setPinOk] = useState(false);
@@ -3020,14 +2926,9 @@ function WishWall({ onClose }) {
     if (text.trim().length < 3 || busy) return;
     setBusy(true); setNote("");
     try {
-      const res = await fetch(`${API_URL}/api/wishes`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind, text: text.trim(), name: me.name, flag: me.flag, vid: gwamoPresenceId() }) });
+      const res = await fetch(`${API_URL}/api/wishes`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind, text: text.trim(), name: me.name, flag: me.flag }) });
       const json = await res.json();
       if (!res.ok || !json.success) throw new Error(json.error || w.failed);
-      if (json.created) {
-        const next = [...myWishes, json.created].slice(-200);
-        setMyWishes(next);
-        try { localStorage.setItem(WISH_MINE_KEY, JSON.stringify(next)); } catch (e) { /* private mode */ }
-      }
       setText(""); setNote(w.posted); setSort("new"); setFilter(""); setData(json);
     } catch (e) { setNote(e.message || w.failed); }
     setBusy(false);
@@ -3103,20 +3004,11 @@ function WishWall({ onClose }) {
           {!data && !error && <p className="wish-empty">{w.loading}</p>}
           {error && <p className="wish-empty">{error}</p>}
           {data && !list.length && <p className="wish-empty">{w.empty}</p>}
-          {data && list.some((x) => myWishes.includes(x.id)) && <p className="wish-hint">{w.hold}</p>}
           {list.map((x) => {
             const k = kindOf(x.kind);
             const mine = voted.includes(x.id);
             return (
-              <div className={`wish-item is-${x.kind}${myWishes.includes(x.id) ? " is-mine" : ""}${askDel === x.id ? " is-asking" : ""}`} key={x.id}
-                onPointerDown={() => startHold(x.id)} onPointerUp={endHold} onPointerLeave={endHold} onPointerCancel={endHold}
-                onContextMenu={(e) => e.preventDefault()}>
-                {askDel === x.id && (
-                  <div className="wish-ask" onPointerDown={(e) => e.stopPropagation()}>
-                    <button type="button" className="wish-ask-del" onClick={() => removeMine(x.id)}>{"\u{1F5D1}"} {w.del}</button>
-                    <button type="button" className="wish-ask-no" onClick={() => setAskDel(0)}>{w.cancel}</button>
-                  </div>
-                )}
+              <div className={`wish-item is-${x.kind}`} key={x.id}>
                 <div className="wish-item-main">
                   <span className="wish-item-kind">{k.emoji} {w.kinds[x.kind] || ""}</span>
                   <p className="wish-item-text">{x.text}</p>
@@ -5113,26 +5005,7 @@ function HomeStylesInner() {
         html.gw-has-video-bg .gw-presence-dot::after { animation: none !important; opacity: 0; }
       }
       .vr-media-debug { position: absolute; top: 4px; left: 4px; z-index: 50; margin: 0; padding: 6px 8px; border-radius: 8px; color: #0f0; background: rgba(0, 0, 0, 0.8); font: 11px/1.35 monospace; white-space: pre; pointer-events: none; }
-      /* ---- empty room: a box with only the moon, the visitor writes the invite ---- */
-      .vr-empty-card.is-box { gap: 10px; padding: 16px 16px 14px; }
-      .vr-empty-input { width: 100%; box-sizing: border-box; min-height: 76px; padding: 10px 12px; border: 1px solid rgba(255, 179, 71, 0.35); border-radius: 14px; outline: none; color: #fff; background: rgba(0, 0, 0, 0.35); font: inherit; font-size: 15px; line-height: 1.4; text-align: center; resize: none; }
-      .vr-empty-input:focus { border-color: #ff8a1f; box-shadow: 0 0 14px rgba(255, 122, 26, 0.35); }
-      .vr-empty-send { display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 50%; color: #fff; background: linear-gradient(135deg, #ff8a1f, #e5261f); box-shadow: 0 0 16px rgba(255, 106, 26, 0.5); cursor: pointer; animation: vr-msg-in 300ms ease-out both; }
-      /* ---- bottom tab: Wish wall ---- */
-      .bottom-nav-tv.bottom-nav-wish { font-size: 15px; white-space: nowrap; }
-      /* ---- wish wall: hold your own wish to delete ---- */
-      .wish-item { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-      .wish-item.is-mine { box-shadow: inset 0 0 0 1px rgba(255, 179, 71, 0.25); }
-      .wish-item.is-asking { border-color: #e5261f; }
-      .wish-ask { position: absolute; inset: 0; z-index: 2; display: flex; align-items: center; justify-content: center; gap: 10px; border-radius: 14px; background: rgba(10, 4, 2, 0.88); animation: vr-reader-fade 150ms ease-out both; }
-      .wish-ask button { min-height: 36px; padding: 0 16px; border: 0; border-radius: 999px; color: #fff; font: inherit; font-size: 14px; font-weight: 800; cursor: pointer; }
-      .wish-ask-del { background: linear-gradient(135deg, #ff5a2a, #d9261c); }
-      .wish-ask-no { background: rgba(255, 255, 255, 0.14); }
-      .wish-hint { margin: 2px 0 0; color: rgba(255, 255, 255, 0.5); font-size: 12px; text-align: center; }
-      .vr-bg .vr-media-image { position: absolute; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%; object-fit: cover; display: block; background: #000; -webkit-user-drag: none; user-select: none; pointer-events: none; animation: vr-pic-in 600ms ease-out both; }
-      @keyframes vr-pic-in { from { opacity: 0; transform: scale(1.03); } to { opacity: 1; transform: none; } }
       /* ---- Wish wall ---- */
-
       .wish-overlay { z-index: 10050; }
       .wish-card { width: min(560px, 100%); max-height: min(92vh, 860px); display: flex; flex-direction: column; overflow: hidden; color: #fff; background: radial-gradient(120% 60% at 0% 0%, rgba(255, 122, 26, 0.18), transparent 60%), radial-gradient(90% 50% at 100% 100%, rgba(229, 38, 31, 0.16), transparent 60%), #0d0705; border: 1px solid rgba(255, 138, 31, 0.22); }
       .wish-lead { margin: 0 0 12px; color: rgba(255, 255, 255, 0.82); font-size: 14px; line-height: 1.5; }
