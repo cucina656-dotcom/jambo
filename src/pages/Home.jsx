@@ -54,6 +54,7 @@ const GWAMO_TEXT = {
     empty_title: "It's quiet right now",
     empty_body: "Be the first to talk. Everyone who opens Gwamo will hear you, and you can invite friends.",
     share: "Share", share_invite: "Invite friends", share_copied: "Link copied",
+    card_title: "Your invite card", card_share: "Share", card_save: "Save picture", card_making: "Making your card\u2026",
     share_text: ({ n }) => (n > 0 ? `I'm on Gwamo Live with ${n} people. Come listen and talk:` : "Come talk live with me on Gwamo:"),
     invited: ({ name }) => `\u{1F44B} ${name} invited you to Gwamo Live`,
     joined: ({ name }) => `${name} joined`,
@@ -102,6 +103,7 @@ const GWAMO_TEXT = {
     empty_title: "Ubu hacecetse",
     empty_body: "Ba uwa mbere uvuge. Uzafungura Gwamo wese azakumva, kandi ushobora gutumira inshuti.",
     share: "Sangiza", share_invite: "Tumira inshuti", share_copied: "Link yakoporowe",
+    card_title: "Ikarita yawe y'ubutumire", card_share: "Sangiza", card_save: "Bika ifoto", card_making: "Ikarita irimo gukorwa\u2026",
     share_text: ({ n }) => (n > 0 ? `Ndi kuri Gwamo Live n'abantu ${n}. Ngwino wumve kandi uvuge:` : "Ngwino tuganire live kuri Gwamo:"),
     invited: ({ name }) => `\u{1F44B} ${name} agutumiye kuri Gwamo Live`,
     joined: ({ name }) => `${name} yinjiye`,
@@ -1440,6 +1442,292 @@ async function gwamoMediaPrune(keepUrls) {
   } catch (e) { /* ignore */ }
 }
 
+// ---- Invite card picture (shared to WhatsApp etc. with the visitor's own words + their link) ----
+const GW_CARD_W = 1600, GW_CARD_H = 1000;
+const GW_CARD_FONT = '"DM Sans", "Poppins", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif';
+const GW_CARD_TEXT = {
+  en: { t1: "Talk live and make", t2: "new friends", sub1: "Join the live conversation on Gwamo:", sub2: "hear, share and meet new people." },
+  rw: { t1: "Vuga live kandi", t2: "ubone inshuti nshya", sub1: "Injira mu kiganiro kiri live kuri Gwamo:", sub2: "umva, usangize kandi uhure n'abantu bashya." },
+};
+function gwRound(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+function gwFit(ctx, text, maxW, size, weight, minSize, italic) {
+  let s = size;
+  for (; s > minSize; s -= 2) {
+    ctx.font = `${italic ? "italic " : ""}${weight} ${s}px ${GW_CARD_FONT}`;
+    if (ctx.measureText(text).width <= maxW) return s;
+  }
+  ctx.font = `${italic ? "italic " : ""}${weight} ${minSize}px ${GW_CARD_FONT}`;
+  return minSize;
+}
+function gwEllipsis(ctx, text, maxW) {
+  if (ctx.measureText(text).width <= maxW) return text;
+  let t = text;
+  while (t.length > 1 && ctx.measureText(`${t}\u2026`).width > maxW) t = t.slice(0, -1);
+  return `${t.trimEnd()}\u2026`;
+}
+function gwPepper(ctx, pts, body, light, dark) {
+  // pts: [stemX, stemY] shoulders and tip, drawn as a curved chili
+  const [sx, sy, tx, ty, bend, width] = pts;
+  const dx = tx - sx, dy = ty - sy, len = Math.hypot(dx, dy);
+  const nx = -dy / len, ny = dx / len;
+  const cx = sx + dx * 0.5 + nx * bend, cy = sy + dy * 0.5 + ny * bend;
+  ctx.save();
+  const g = ctx.createLinearGradient(sx + nx * width, sy + ny * width, sx - nx * width, sy - ny * width);
+  g.addColorStop(0, light); g.addColorStop(0.45, body); g.addColorStop(1, dark);
+  ctx.fillStyle = g;
+  // full near the shoulders, then a smooth taper to a curled tip
+  const P = (f, o) => [sx + dx * f + nx * o, sy + dy * f + ny * o];
+  const a1 = P(0.28, width * 1.12 + bend * 0.55), a2 = P(0.72, width * 0.55 + bend * 1.05);
+  const b2 = P(0.30, -width * 1.05 + bend * 0.55), b1 = P(0.74, -width * 0.25 + bend * 1.0);
+  ctx.beginPath();
+  ctx.moveTo(sx + nx * width, sy + ny * width);
+  ctx.bezierCurveTo(a1[0], a1[1], a2[0], a2[1], tx, ty);
+  ctx.bezierCurveTo(b1[0], b1[1], b2[0], b2[1], sx - nx * width, sy - ny * width);
+  ctx.quadraticCurveTo(sx - dx * 0.08, sy - dy * 0.08, sx + nx * width, sy + ny * width);
+  ctx.closePath();
+  ctx.shadowColor = "rgba(0,0,0,0.55)"; ctx.shadowBlur = 18; ctx.shadowOffsetY = 8;
+  ctx.fill();
+  ctx.shadowColor = "transparent";
+  // shine
+  ctx.strokeStyle = "rgba(255,255,255,0.55)"; ctx.lineWidth = width * 0.16; ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(sx + nx * width * 0.45 + dx * 0.12, sy + ny * width * 0.45 + dy * 0.12);
+  ctx.quadraticCurveTo(cx + nx * width * 0.5, cy + ny * width * 0.5, sx + dx * 0.72 + nx * width * 0.25 + nx * bend * 0.35, sy + dy * 0.72 + ny * width * 0.25 + ny * bend * 0.35);
+  ctx.stroke();
+  // green cap + stem
+  ctx.fillStyle = "#2f8a2a";
+  ctx.beginPath(); ctx.ellipse(sx, sy, width * 0.75, width * 0.45, Math.atan2(dy, dx) + Math.PI / 2, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = "#3f9e2f"; ctx.lineWidth = width * 0.28;
+  ctx.beginPath(); ctx.moveTo(sx, sy); ctx.quadraticCurveTo(sx - dx * 0.12 - nx * 10, sy - dy * 0.12 - ny * 10, sx - dx * 0.2 + nx * 18, sy - dy * 0.2 + ny * 18); ctx.stroke();
+  ctx.restore();
+}
+function gwMic(ctx, x, y, s) {
+  // x,y = centre top of the microphone head, s = scale
+  ctx.save();
+  ctx.translate(x, y); ctx.scale(s, s);
+  // glow behind
+  const glow = ctx.createRadialGradient(0, 140, 10, 0, 140, 260);
+  glow.addColorStop(0, "rgba(255,120,20,0.35)"); glow.addColorStop(1, "rgba(255,120,20,0)");
+  ctx.fillStyle = glow; ctx.fillRect(-300, -120, 600, 560);
+  // yoke
+  ctx.strokeStyle = "#1d1410"; ctx.lineWidth = 26; ctx.lineCap = "round";
+  ctx.beginPath(); ctx.arc(0, 205, 118, Math.PI * 0.05, Math.PI * 0.95); ctx.stroke();
+  ctx.strokeStyle = "rgba(255,140,40,0.55)"; ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.arc(0, 205, 131, Math.PI * 0.08, Math.PI * 0.45); ctx.stroke();
+  // pivot knobs
+  for (const px of [-118, 118]) {
+    const kg = ctx.createRadialGradient(px - 6, 215, 2, px, 220, 30);
+    kg.addColorStop(0, "#5a4335"); kg.addColorStop(1, "#140c08");
+    ctx.fillStyle = kg; ctx.beginPath(); ctx.arc(px, 222, 30, 0, Math.PI * 2); ctx.fill();
+  }
+  // head (capsule)
+  const hw = 92, hh = 250;
+  gwRound(ctx, -hw, 0, hw * 2, hh, hw);
+  const hg = ctx.createLinearGradient(-hw, 0, hw, 0);
+  hg.addColorStop(0, "#2a1d16"); hg.addColorStop(0.35, "#5a4436"); hg.addColorStop(0.7, "#2a1c14"); hg.addColorStop(1, "#ff8a2a");
+  ctx.fillStyle = hg; ctx.fill();
+  // mesh
+  ctx.save(); gwRound(ctx, -hw + 8, 8, hw * 2 - 16, hh - 70, hw - 8); ctx.clip();
+  ctx.fillStyle = "rgba(0,0,0,0.35)"; ctx.fillRect(-hw, 0, hw * 2, hh);
+  ctx.fillStyle = "rgba(255,200,150,0.22)";
+  for (let yy = 12; yy < hh; yy += 11) for (let xx = -hw + ((yy / 11) % 2 ? 5 : 0); xx < hw; xx += 11) { ctx.beginPath(); ctx.arc(xx, yy, 2.6, 0, Math.PI * 2); ctx.fill(); }
+  ctx.restore();
+  // orange glowing ring
+  ctx.shadowColor = "#ff7a1a"; ctx.shadowBlur = 30;
+  ctx.fillStyle = "#ff8f2e"; gwRound(ctx, -hw - 4, hh - 72, hw * 2 + 8, 16, 8); ctx.fill();
+  ctx.shadowBlur = 0;
+  // lower collar
+  const cg = ctx.createLinearGradient(-hw, 0, hw, 0);
+  cg.addColorStop(0, "#1a110c"); cg.addColorStop(0.5, "#3c2b21"); cg.addColorStop(1, "#140c08");
+  ctx.fillStyle = cg; gwRound(ctx, -hw + 6, hh - 52, hw * 2 - 12, 66, 26); ctx.fill();
+  // rim light on the right edge
+  ctx.strokeStyle = "rgba(255,150,60,0.9)"; ctx.lineWidth = 5;
+  ctx.beginPath(); ctx.arc(0, hw, hw - 3, -Math.PI * 0.45, Math.PI * 0.05); ctx.lineTo(hw - 3, hh - 70); ctx.stroke();
+  // stem + base
+  const sg = ctx.createLinearGradient(-20, 0, 20, 0);
+  sg.addColorStop(0, "#120b07"); sg.addColorStop(0.5, "#3a2a20"); sg.addColorStop(1, "#120b07");
+  ctx.fillStyle = sg; ctx.fillRect(-22, hh + 10, 44, 190);
+  ctx.fillStyle = "#1c130e"; gwRound(ctx, -48, hh + 40, 96, 36, 12); ctx.fill();
+  const bg = ctx.createLinearGradient(0, hh + 190, 0, hh + 250);
+  bg.addColorStop(0, "#3b2a20"); bg.addColorStop(1, "#0d0705");
+  ctx.fillStyle = bg; ctx.beginPath(); ctx.ellipse(0, hh + 222, 150, 40, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = "rgba(255,140,40,0.7)"; ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.ellipse(0, hh + 216, 140, 32, 0, Math.PI * 1.05, Math.PI * 1.95); ctx.stroke();
+  ctx.restore();
+}
+async function gwamoDrawInviteCard({ message, url, lang }) {
+  const T = GW_CARD_TEXT[lang] || GW_CARD_TEXT.en;
+  try { if (document.fonts) { await Promise.all([document.fonts.load(`800 80px ${GW_CARD_FONT}`), document.fonts.load(`italic 800 80px ${GW_CARD_FONT}`), document.fonts.load(`600 40px ${GW_CARD_FONT}`)]); } } catch (e) { /* use system font */ }
+  const c = document.createElement("canvas");
+  c.width = GW_CARD_W; c.height = GW_CARD_H;
+  const ctx = c.getContext("2d");
+  const W = GW_CARD_W, H = GW_CARD_H, R = 64;
+  // card body
+  ctx.save();
+  gwRound(ctx, 0, 0, W, H, R); ctx.clip();
+  const base = ctx.createLinearGradient(0, 0, W, H);
+  base.addColorStop(0, "#0d0806"); base.addColorStop(0.55, "#120806"); base.addColorStop(1, "#2a0d05");
+  ctx.fillStyle = base; ctx.fillRect(0, 0, W, H);
+  const warm = ctx.createRadialGradient(W * 0.86, H * 0.42, 30, W * 0.86, H * 0.42, 620);
+  warm.addColorStop(0, "rgba(255,110,20,0.42)"); warm.addColorStop(1, "rgba(255,90,20,0)");
+  ctx.fillStyle = warm; ctx.fillRect(0, 0, W, H);
+  // light streaks
+  ctx.save(); ctx.globalCompositeOperation = "lighter";
+  for (const [a, w, al] of [[0, 5, 0.9], [26, 2, 0.6]]) {
+    const lg = ctx.createLinearGradient(W * 0.68, H * 0.95, W, H * 0.25);
+    lg.addColorStop(0, "rgba(255,120,20,0)"); lg.addColorStop(0.5, `rgba(255,150,50,${al})`); lg.addColorStop(1, "rgba(255,120,20,0)");
+    ctx.strokeStyle = lg; ctx.lineWidth = w;
+    ctx.beginPath(); ctx.moveTo(W * 0.68 + a, H * 0.98); ctx.quadraticCurveTo(W * 0.86 + a, H * 0.55, W + 10, H * 0.28 + a); ctx.stroke();
+  }
+  ctx.restore();
+  // bottom waves
+  const wave = (y0, amp, col) => {
+    ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(0, H);
+    ctx.lineTo(0, y0);
+    ctx.bezierCurveTo(W * 0.25, y0 + amp, W * 0.45, y0 - amp * 1.2, W * 0.7, y0 + amp * 0.2);
+    ctx.bezierCurveTo(W * 0.85, y0 + amp * 0.8, W * 0.95, y0 - amp * 0.4, W, y0 - amp);
+    ctx.lineTo(W, H); ctx.closePath(); ctx.fill();
+  };
+  const w1 = ctx.createLinearGradient(0, 0, W, 0); w1.addColorStop(0, "#ff7a1a"); w1.addColorStop(1, "#ff9a2e");
+  wave(H - 118, 46, w1);
+  const w2 = ctx.createLinearGradient(0, 0, W, 0); w2.addColorStop(0, "#e5401f"); w2.addColorStop(1, "#ff6a1a");
+  wave(H - 70, 40, w2);
+  ctx.strokeStyle = "rgba(255,210,120,0.9)"; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(0, H - 128); ctx.bezierCurveTo(W * 0.25, H - 82, W * 0.45, H - 190, W * 0.7, H - 118); ctx.bezierCurveTo(W * 0.85, H - 80, W * 0.95, H - 150, W, H - 170); ctx.stroke();
+  // glossy top sheen
+  const sheen = ctx.createLinearGradient(0, 0, 0, H * 0.35);
+  sheen.addColorStop(0, "rgba(255,255,255,0.10)"); sheen.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.fillStyle = sheen; ctx.fillRect(0, 0, W, H * 0.35);
+  ctx.restore();
+  // rim
+  ctx.strokeStyle = "rgba(255,255,255,0.18)"; ctx.lineWidth = 3; gwRound(ctx, 1.5, 1.5, W - 3, H - 3, R); ctx.stroke();
+
+  // ---- logo row ----
+  const ly = 120;
+  ctx.save();
+  const pg = ctx.createLinearGradient(140, ly - 60, 230, ly + 60); pg.addColorStop(0, "#ff9a2e"); pg.addColorStop(1, "#e5301f");
+  ctx.fillStyle = pg; ctx.lineJoin = "round"; ctx.strokeStyle = pg; ctx.lineWidth = 22;
+  ctx.beginPath(); ctx.moveTo(150, ly - 52); ctx.lineTo(232, ly); ctx.lineTo(150, ly + 52); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = "#0d0806"; ctx.beginPath(); ctx.moveTo(168, ly - 22); ctx.lineTo(205, ly); ctx.lineTo(168, ly + 22); ctx.closePath(); ctx.fill();
+  ctx.restore();
+  ctx.fillStyle = "#fff"; ctx.font = `800 104px ${GW_CARD_FONT}`; ctx.textBaseline = "middle";
+  ctx.fillText("Gwamo", 270, ly + 4);
+  const gw = ctx.measureText("Gwamo").width;
+  const lx = 270 + gw + 34;
+  ctx.font = `800 54px ${GW_CARD_FONT}`;
+  const lw = ctx.measureText("LIVE").width + 44;
+  const lgp = ctx.createLinearGradient(lx, 0, lx + lw, 0); lgp.addColorStop(0, "#ff6a1a"); lgp.addColorStop(1, "#f0401f");
+  ctx.fillStyle = lgp; gwRound(ctx, lx, ly - 40, lw, 80, 18); ctx.fill();
+  ctx.fillStyle = "#fff"; ctx.fillText("LIVE", lx + 22, ly + 3);
+  // broadcast (( • ))
+  const bx = lx + lw + 62;
+  ctx.strokeStyle = "#fff"; ctx.fillStyle = "#fff"; ctx.lineWidth = 7; ctx.lineCap = "round";
+  ctx.beginPath(); ctx.arc(bx, ly, 10, 0, Math.PI * 2); ctx.fill();
+  for (const r of [26, 44]) {
+    ctx.beginPath(); ctx.arc(bx, ly, r, -Math.PI * 0.3, Math.PI * 0.3); ctx.stroke();
+    ctx.beginPath(); ctx.arc(bx, ly, r, Math.PI * 0.7, Math.PI * 1.3); ctx.stroke();
+  }
+
+  // ---- chili tile ----
+  const tx = 110, ty = 250, ts = 320;
+  ctx.save();
+  ctx.shadowColor = "rgba(255,130,30,0.9)"; ctx.shadowBlur = 34;
+  ctx.fillStyle = "#050302"; gwRound(ctx, tx, ty, ts, ts, 34); ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = "#ff9a3c"; ctx.lineWidth = 6; ctx.stroke();
+  ctx.save(); gwRound(ctx, tx, ty, ts, ts, 34); ctx.clip();
+  gwPepper(ctx, [tx + 118, ty + 92, tx + ts - 38, ty + ts - 118, 26, 40], "#ff7a12", "#ffb757", "#c04606");
+  gwPepper(ctx, [tx + 82, ty + 128, tx + ts - 112, ty + ts - 42, 30, 42], "#e0141c", "#ff6a55", "#80050e");
+  ctx.restore(); ctx.restore();
+
+  // ---- headline ----
+  const hx = 480, maxTitleW = 690;
+  ctx.fillStyle = "#fff";
+  gwFit(ctx, T.t1, maxTitleW, 96, 800, 60, true);
+  ctx.fillText(T.t1, hx, 318);
+  const t2size = gwFit(ctx, T.t2, maxTitleW, 96, 800, 60, true);
+  const t2g = ctx.createLinearGradient(hx, 0, hx + 500, 0); t2g.addColorStop(0, "#ff8a1f"); t2g.addColorStop(1, "#ff6a12");
+  ctx.fillStyle = t2g; ctx.fillText(T.t2, hx, 318 + t2size * 1.02);
+  const t2w = ctx.measureText(T.t2).width;
+  // underline swoosh
+  const uy = 318 + t2size * 1.02 + 58;
+  const ug = ctx.createLinearGradient(hx, 0, hx + t2w + 40, 0); ug.addColorStop(0, "rgba(255,120,20,0.2)"); ug.addColorStop(0.5, "#ff7a1a"); ug.addColorStop(1, "rgba(255,120,20,0.1)");
+  ctx.strokeStyle = ug; ctx.lineWidth = 6; ctx.lineCap = "round";
+  ctx.beginPath(); ctx.moveTo(hx + 10, uy + 6); ctx.quadraticCurveTo(hx + t2w * 0.5, uy - 6, hx + t2w + 30, uy); ctx.stroke();
+  ctx.fillStyle = "#fff";
+  gwFit(ctx, T.sub1, 700, 42, 600, 30);
+  ctx.fillText(T.sub1, hx, uy + 56);
+  gwFit(ctx, T.sub2, 700, 42, 600, 30);
+  ctx.fillText(T.sub2, hx, uy + 108);
+
+  // ---- microphone ----
+  gwMic(ctx, 1368, 225, 0.9);
+
+  // ---- message pill ----
+  const px = 120, pw = 1010;
+  const msg = String(message || "").replace(/\s+/g, " ").trim();
+  const textX = px + 120, textMax = pw - 160;
+  ctx.font = `800 52px ${GW_CARD_FONT}`;
+  let lines = [msg], size = 0;
+  if (ctx.measureText(msg).width <= textMax) size = gwFit(ctx, msg, textMax, 64, 800, 52);
+  else {
+    size = 46; ctx.font = `800 ${size}px ${GW_CARD_FONT}`;
+    const words = msg.split(" "); let first = "";
+    for (const wd of words) { const tryLine = first ? `${first} ${wd}` : wd; if (ctx.measureText(tryLine).width > textMax && first) break; first = tryLine; }
+    const rest = msg.slice(first.length).trim();
+    lines = rest ? [gwEllipsis(ctx, first, textMax), gwEllipsis(ctx, rest, textMax)] : [gwEllipsis(ctx, first, textMax)];
+  }
+  const ph = lines.length > 1 ? 150 : 116;
+  const py = lines.length > 1 ? 606 : 625;
+  ctx.save();
+  ctx.shadowColor = "rgba(255,110,20,0.75)"; ctx.shadowBlur = 30;
+  const mg = ctx.createLinearGradient(px, 0, px + pw, 0); mg.addColorStop(0, "#ff6a1a"); mg.addColorStop(0.6, "#f0521c"); mg.addColorStop(1, "#c93a12");
+  ctx.fillStyle = mg; gwRound(ctx, px, py, pw, ph, ph / 2); ctx.fill();
+  ctx.restore();
+  ctx.strokeStyle = "rgba(255,200,120,0.8)"; ctx.lineWidth = 3; gwRound(ctx, px, py, pw, ph, ph / 2); ctx.stroke();
+  // calendar icon
+  const ix = px + 56, iy = py + ph / 2;
+  ctx.strokeStyle = "#fff"; ctx.fillStyle = "#fff"; ctx.lineWidth = 6;
+  gwRound(ctx, ix - 34, iy - 28, 68, 62, 12); ctx.stroke();
+  ctx.fillRect(ix - 34, iy - 28, 68, 16);
+  ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(ix - 18, iy - 40); ctx.lineTo(ix - 18, iy - 22); ctx.moveTo(ix + 18, iy - 40); ctx.lineTo(ix + 18, iy - 22); ctx.stroke();
+  for (let r = 0; r < 2; r++) for (let k = 0; k < 3; k++) ctx.fillRect(ix - 22 + k * 18, iy + 2 + r * 15, 9, 8);
+  // text: times like 20h, 8pm, 20:00 in yellow
+  ctx.font = `800 ${size}px ${GW_CARD_FONT}`;
+  lines.forEach((line, li) => {
+    const ly2 = lines.length > 1 ? iy - 26 + li * 54 : iy + 3;
+    const parts = line.split(/(\b\d{1,2}(?::\d{2})?\s?(?:h|H|am|pm|AM|PM)\b|\b\d{1,2}:\d{2}\b)/);
+    let cx = textX;
+    for (let i = 0; i < parts.length; i++) {
+      if (!parts[i]) continue;
+      ctx.fillStyle = i % 2 ? "#ffd60a" : "#fff";
+      ctx.fillText(parts[i], cx, ly2);
+      cx += ctx.measureText(parts[i]).width;
+    }
+  });
+  // ---- link pill ----
+  const qy = py + ph + (lines.length > 1 ? 20 : 28), qh = lines.length > 1 ? 96 : 104;
+  ctx.fillStyle = "rgba(8,4,2,0.78)"; gwRound(ctx, px + 6, qy, pw - 12, qh, qh / 2); ctx.fill();
+  ctx.save(); ctx.shadowColor = "rgba(255,120,20,0.8)"; ctx.shadowBlur = 16;
+  ctx.strokeStyle = "#ff8a2a"; ctx.lineWidth = 4; gwRound(ctx, px + 6, qy, pw - 12, qh, qh / 2); ctx.stroke(); ctx.restore();
+  // chain icon
+  const cxi = px + 62, cyi = qy + qh / 2;
+  ctx.save(); ctx.translate(cxi, cyi); ctx.rotate(-Math.PI / 4); ctx.strokeStyle = "#fff"; ctx.lineWidth = 7;
+  gwRound(ctx, -34, -13, 40, 26, 13); ctx.stroke(); gwRound(ctx, -6, -13, 40, 26, 13); ctx.stroke(); ctx.restore();
+  ctx.fillStyle = "#fff";
+  gwFit(ctx, url, pw - 170, 58, 800, 32);
+  ctx.fillText(gwEllipsis(ctx, url, pw - 170), px + 120, cyi + 3);
+  return c;
+}
+
 function gwamoLoadYouTube() {
   if (typeof window === "undefined") return Promise.reject(new Error("No window"));
   if (window.YT && window.YT.Player) return Promise.resolve(window.YT);
@@ -1775,6 +2063,8 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
   const [inviter, setInviter] = useState(() => (typeof window !== "undefined" ? gwamoInviterFromUrl() : ""));
   const [shareNote, setShareNote] = useState("");
   const [inviteText, setInviteText] = useState("");
+  const [inviteCard, setInviteCard] = useState(null); // { src, file, text } picture card to share
+  const [cardBusy, setCardBusy] = useState(false);
   // Live chat (messages on screen, real time, nothing stored)
   const [chat, setChat] = useState([]);
   const [chatOpen, setChatOpen] = useState(false);
@@ -2309,6 +2599,42 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
     } catch (e) { /* ignore */ }
     window.open(`https://wa.me/?text=${encodeURIComponent(note ? `${note} ${url}` : url)}`, "_blank", "noopener");
   };
+  // Moon box: turn the visitor's words + their invite link into a picture card, then share it.
+  const makeInviteCard = async () => {
+    const note = inviteText.trim();
+    if (!note || cardBusy) return;
+    setCardBusy(true);
+    try {
+      const slug = gwamoInviteSlug(username || profileRef.current?.username || "");
+      const url = `${window.location.origin}${slug ? `/i/${encodeURIComponent(slug)}` : "/live"}`;
+      const canvas = await gwamoDrawInviteCard({ message: note, url, lang: roomLang });
+      const blob = await new Promise((res) => canvas.toBlob(res, "image/png"));
+      if (!blob) throw new Error("no picture");
+      const file = new File([blob], "gwamo-invite.png", { type: "image/png" });
+      setInviteCard((old) => { if (old?.src) URL.revokeObjectURL(old.src); return { src: URL.createObjectURL(blob), file, text: `${note}\n${url}` }; });
+    } catch (e) {
+      shareLive(note); // could not draw the card: share the words and link as before
+    }
+    setCardBusy(false);
+  };
+  const closeInviteCard = () => setInviteCard((old) => { if (old?.src) URL.revokeObjectURL(old.src); return null; });
+  const saveInviteCard = () => {
+    if (!inviteCard) return;
+    const a = document.createElement("a");
+    a.href = inviteCard.src; a.download = "gwamo-invite.png";
+    document.body.appendChild(a); a.click(); a.remove();
+  };
+  const shareInviteCard = async () => {
+    if (!inviteCard) return;
+    const data = { files: [inviteCard.file], text: inviteCard.text };
+    try {
+      if (navigator.canShare && navigator.canShare(data)) { await navigator.share(data); return; }
+    } catch (e) { if (e?.name === "AbortError") return; }
+    // This browser can't share pictures (most computers): save the card and open WhatsApp with the words + link.
+    saveInviteCard();
+    try { await navigator.clipboard.writeText(inviteCard.text); } catch (e) { /* ignore */ }
+    window.open(`https://wa.me/?text=${encodeURIComponent(inviteCard.text)}`, "_blank", "noopener");
+  };
   const finishGuide = () => { setGuideStep(0); try { localStorage.setItem(GWAMO_GUIDE_KEY, "1"); } catch (e) { /* ignore */ } };
 
   const sendChat = (event) => {
@@ -2781,11 +3107,25 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
             <span className="vr-empty-glow" aria-hidden="true">{"\u{1F319}"}</span>
             <textarea className="vr-empty-input" rows={3} maxLength={300} value={inviteText} onChange={(e) => setInviteText(e.target.value)} aria-label={t("share_invite")} />
             {inviteText.trim() && (
-              <button type="button" className="vr-empty-send" onClick={() => shareLive(inviteText.trim())} aria-label={t("share_invite")}><Share2 size={18} aria-hidden="true" /></button>
+              <button type="button" className="vr-empty-send" onClick={makeInviteCard} disabled={cardBusy} aria-label={t("share_invite")}><Share2 size={18} aria-hidden="true" /></button>
             )}
           </div>
         )}
         <VoicePeople people={people} live={live || (listening && Boolean(listenPeople))} onZoom={setZoom} messages={latestByPerson} typing={typing} />
+        {(inviteCard || cardBusy) && createPortal(
+          <div className="vr-card-back" onClick={closeInviteCard}>
+            <div className="vr-card-sheet" role="dialog" aria-modal="true" aria-label={t("card_title")} onClick={(e) => e.stopPropagation()}>
+              <button type="button" className="vr-reader-close" onClick={closeInviteCard} aria-label="Close"><X size={20} strokeWidth={2.6} aria-hidden="true" /></button>
+              <strong className="vr-card-title">{t("card_title")}</strong>
+              {inviteCard ? <img className="vr-card-img" src={inviteCard.src} alt={t("card_title")} /> : <div className="vr-card-wait"><span className="vr-media-spin" />{t("card_making")}</div>}
+              <div className="vr-card-actions">
+                <button type="button" className="vr-card-share" onClick={shareInviteCard} disabled={!inviteCard}><Share2 size={18} aria-hidden="true" /> {t("card_share")}</button>
+                <button type="button" className="vr-card-save" onClick={saveInviteCard} disabled={!inviteCard}>{t("card_save")}</button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
       </div>
 
 
@@ -5164,6 +5504,18 @@ function HomeStylesInner() {
       .wish-hint { margin: 2px 0 0; color: rgba(255, 255, 255, 0.5); font-size: 12px; text-align: center; }
       .vr-bg .vr-media-image { position: absolute; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%; object-fit: cover; display: block; background: #000; -webkit-user-drag: none; user-select: none; pointer-events: none; animation: vr-pic-in 600ms ease-out both; }
       @keyframes vr-pic-in { from { opacity: 0; transform: scale(1.03); } to { opacity: 1; transform: none; } }
+      /* ---- invite card preview ---- */
+      .vr-card-back { position: fixed; inset: 0; z-index: 10045; display: grid; place-items: center; padding: 16px; background: rgba(0, 0, 0, 0.6); animation: vr-reader-fade 200ms ease-out both; }
+      .vr-card-sheet { position: relative; width: min(560px, 100%); display: flex; flex-direction: column; gap: 14px; padding: 18px 16px 16px; border: 1px solid rgba(255, 138, 31, 0.35); border-radius: 20px; color: #fff; background: #0d0705; box-shadow: 0 0 40px rgba(255, 106, 26, 0.3); animation: vr-reader-in 320ms cubic-bezier(.2, 1.4, .4, 1) both; }
+      .vr-card-title { padding-right: 44px; font-size: 18px; font-weight: 800; }
+      .vr-card-img { width: 100%; height: auto; display: block; border-radius: 14px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6); }
+      .vr-card-wait { position: relative; display: grid; place-items: center; aspect-ratio: 1.6; border-radius: 14px; background: #1a0d08; color: rgba(255, 255, 255, 0.7); font-size: 14px; }
+      .vr-card-wait .vr-media-spin { top: 40%; }
+      .vr-card-actions { display: flex; gap: 10px; }
+      .vr-card-actions button { flex: 1; min-height: 48px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 0; border-radius: 999px; color: #fff; font: inherit; font-size: 16px; font-weight: 800; cursor: pointer; }
+      .vr-card-share { background: linear-gradient(135deg, #ff8a1f, #e5261f); box-shadow: 0 0 18px rgba(255, 106, 26, 0.45); }
+      .vr-card-save { background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.2) !important; }
+      .vr-card-actions button:disabled { opacity: 0.5; }
       /* ---- Wish wall ---- */
 
       .wish-overlay { z-index: 10050; }
