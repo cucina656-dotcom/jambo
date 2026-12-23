@@ -70,7 +70,7 @@ const GWAMO_TEXT = {
     no_video: "This phone cannot show this video, but you can still hear it.",
     reconnecting: "Reconnecting\u2026", connection_lost: "Connection lost. Trying to get you back in\u2026", rejoin: "Rejoin",
     tap_sound_on: "Tap to turn on sound", tap_for_sound: "Tap for sound",
-    music_video: "Music & video", music: "Music", video: "Video", next: "Next", add_media: "Add media", wish_menu: "Wish wall", reset_layout: "Reset button positions", tab_home: "Home",
+    music_video: "Music & video", music: "Music", video: "Video", next: "Next", add_media: "Add media", wish_menu: "Market wall", reset_layout: "Reset button positions", tab_home: "Home",
     leave: "Leave", tap_to_talk: "Tap to talk", mic_live: "Mic is live", mic_paused: "Mic paused by admin",
     mic_paused_msg: "An admin has paused your mic. You can still listen.",
     listen: "Listen", listening: "Listening", stop: "Stop", listen_hint: "Hear the room without joining.",
@@ -119,7 +119,7 @@ const GWAMO_TEXT = {
     no_video: "Iyi telefoni ntishobora kwerekana aya mashusho, ariko urumva amajwi.",
     reconnecting: "Birongera guhuza\u2026", connection_lost: "Interineti yacitse. Turagerageza kukugarura\u2026", rejoin: "Ongera winjire",
     tap_sound_on: "Kanda ufungure amajwi", tap_for_sound: "Kanda wumve amajwi",
-    music_video: "Indirimbo n'amashusho", music: "Indirimbo", video: "Amashusho", next: "Ikurikira", add_media: "Ongeraho media", wish_menu: "Urukuta rw'ibyifuzo", reset_layout: "Subiza buto aho zari", tab_home: "Ahabanza",
+    music_video: "Indirimbo n'amashusho", music: "Indirimbo", video: "Amashusho", next: "Ikurikira", add_media: "Ongeraho media", wish_menu: "Isoko", reset_layout: "Subiza buto aho zari", tab_home: "Ahabanza",
     leave: "Sohoka", tap_to_talk: "Kanda uvuge", mic_live: "Mikoro irafunguye", mic_paused: "Mikoro yahagaritswe n'umuyobozi",
     mic_paused_msg: "Umuyobozi yahagaritse mikoro yawe. Ushobora gukomeza kumva.",
     listen: "Umva", listening: "Urimo kumva", stop: "Hagarika", listen_hint: "Umva ibiganiro utinjiye.",
@@ -291,7 +291,7 @@ function Home() {
               >
                 {tab.key === "online" ? (
                   <>
-                    <span className="bottom-nav-icon" aria-hidden="true">{"\u2728"}</span>
+                    <span className="bottom-nav-icon" aria-hidden="true">{"\u{1F6CD}\uFE0F"}</span>
                     <span className="bottom-nav-wish">{tabText.wish_menu}</span>
                   </>
                 ) : (
@@ -3654,40 +3654,66 @@ function RoundFlag({ flag, className = "" }) {
   );
 }
 
-// ---- Wish wall: what visitors need, wish, worry about, enjoy, or would pay for. Others tap "Me too". ----
+// ---- Market wall: visitors enter as Seller or Buyer, describe it, add a photo or video (up to 50 MB).
+// Shown like a colour-printed newspaper front page. In a description, #Title# becomes a headline and a link becomes "Learn more". ----
 const WISH_TEXT = {
   en: {
-    title: "\u2728 Wish wall",
-    lead: "Tell Gwamo what you need, wish for, worry about, enjoy, or would pay for. Tap \u{1F64C} Me too on the ones you feel too.",
-    kinds: { need: "I need", wish: "I wish", fear: "I worry about", enjoy: "I enjoy", pay: "I'd pay for" },
-    placeholder: "Write it in a few words\u2026",
-    post: "Post", posting: "Posting\u2026", as: (who) => `Posting as ${who}`, anon: "Posting without a name",
-    top: "Top", newest: "New", all: "All", metoo: "Me too", empty: "No wishes yet. Be the first!",
-    pick: "Pick one first", loading: "Loading\u2026", failed: "Could not load. Try again.",
-    manage: "Manage", pin: "PIN", ok: "OK", del: "Delete", done: "Done", posted: "Posted \u2728",
-    hold: "Tap \u{1F5D1} or hold a wish to delete it", only_own: "You can delete only your own wishes", deleted: "Deleted", cancel: "Cancel",
+    title: "Market wall", paper: "The Gwamo Market", edition: "Daily edition", free: "Free", ribbon: "Buy \u00b7 Sell \u00b7 Connect",
+    place: "Place your ad", sell: "Enter as Seller", buy: "Enter as Buyer",
+    kinds: { sell: "For sale", buy: "Wanted", need: "Wish", wish: "Wish", fear: "Wish", enjoy: "Wish", pay: "Wish" },
+    ph_sell: "Describe what you are selling\u2026", ph_buy: "Describe what you are buying\u2026", ph_none: "First choose Seller or Buyer",
+    tip: "Tip: #Your title# becomes a headline. Links become \u201cLearn more\u201d.",
+    attach: "Photo or video", attach_limit: "up to 50 MB", too_big: "The file must be 50 MB or smaller.", bad_file: "Add a photo or a video.",
+    uploading: (p) => `Uploading ${p}%`, preparing: "Preparing\u2026",
+    post: "Publish ad", posting: "Publishing\u2026", as: (who) => `Ad by ${who}`, anon: "Ad without a name",
+    top: "Top", newest: "New", all: "All", metoo: "Interested", empty: "No ads yet. Be the first to sell or buy!",
+    pick: "Choose Seller or Buyer first", loading: "Printing\u2026", failed: "Could not load. Try again.", learn: "Learn more",
+    manage: "Manage", pin: "PIN", ok: "OK", del: "Delete", done: "Done", posted: "Your ad is in the paper \u{1F4F0}",
+    hold: "Tap \u{1F5D1} or hold an ad to delete it", only_own: "You can delete only your own ads", deleted: "Deleted", cancel: "Cancel", page: "Page 1",
   },
   rw: {
-    title: "\u2728 Urukuta rw'ibyifuzo",
-    lead: "Bwira Gwamo icyo ukeneye, icyo wifuza, ikiguhangayikishije, icyo ukunda, cyangwa icyo wakwishyura. Kanda \u{1F64C} Nanjye ku byo nawe wumva.",
-    kinds: { need: "Nkeneye", wish: "Nifuza", fear: "Mpangayikishijwe na", enjoy: "Nkunda", pay: "Nakwishyura" },
-    placeholder: "Byandike mu magambo make\u2026",
-    post: "Ohereza", posting: "Birimo koherezwa\u2026", as: (who) => `Wohereza nka ${who}`, anon: "Wohereza nta zina",
-    top: "Ibikunzwe", newest: "Bishya", all: "Byose", metoo: "Nanjye", empty: "Nta byifuzo biraba. Ba uwa mbere!",
-    pick: "Banza uhitemo kimwe", loading: "Biratangira\u2026", failed: "Ntibyakunze. Ongera ugerageze.",
-    manage: "Gucunga", pin: "PIN", ok: "Sawa", del: "Siba", done: "Birarangiye", posted: "Byoherejwe \u2728",
-    hold: "Kanda \u{1F5D1} cyangwa ukande igihe kirekire ku cyifuzo kugira ngo ugisibe", only_own: "Ushobora gusiba ibyifuzo byawe gusa", deleted: "Byasibwe", cancel: "Reka",
+    title: "Isoko", paper: "Isoko rya Gwamo", edition: "Inomero y'uyu munsi", free: "Ubuntu", ribbon: "Gura \u00b7 Gurisha \u00b7 Huza",
+    place: "Shyiraho itangazo ryawe", sell: "Injira nk'Ugurisha", buy: "Injira nk'Ugura",
+    kinds: { sell: "Biragurishwa", buy: "Birashakwa", need: "Icyifuzo", wish: "Icyifuzo", fear: "Icyifuzo", enjoy: "Icyifuzo", pay: "Icyifuzo" },
+    ph_sell: "Sobanura icyo ugurisha\u2026", ph_buy: "Sobanura icyo ushaka kugura\u2026", ph_none: "Banza uhitemo Ugurisha cyangwa Ugura",
+    tip: "Inama: #Umutwe# uba umutwe munini. Link ziba \u201cMenya byinshi\u201d.",
+    attach: "Ifoto cyangwa video", attach_limit: "kugeza kuri MB 50", too_big: "Dosiye igomba kuba MB 50 cyangwa munsi.", bad_file: "Shyiraho ifoto cyangwa video.",
+    uploading: (p) => `Birimo koherezwa ${p}%`, preparing: "Birimo gutegurwa\u2026",
+    post: "Tangaza", posting: "Birimo gutangazwa\u2026", as: (who) => `Itangazo rya ${who}`, anon: "Itangazo nta zina",
+    top: "Ibikunzwe", newest: "Bishya", all: "Byose", metoo: "Ndabishaka", empty: "Nta matangazo araba. Ba uwa mbere ugurisha cyangwa ugura!",
+    pick: "Banza uhitemo Ugurisha cyangwa Ugura", loading: "Birimo gucapwa\u2026", failed: "Ntibyakunze. Ongera ugerageze.", learn: "Menya byinshi",
+    manage: "Gucunga", pin: "PIN", ok: "Sawa", del: "Siba", done: "Birarangiye", posted: "Itangazo ryawe ryasohotse \u{1F4F0}",
+    hold: "Kanda \u{1F5D1} cyangwa ukande igihe kirekire ku itangazo kugira ngo urisibe", only_own: "Ushobora gusiba amatangazo yawe gusa", deleted: "Byasibwe", cancel: "Reka", page: "Urupapuro 1",
   },
 };
 const WISH_KINDS = [
-  { key: "need", emoji: "\u{1F64F}" },
-  { key: "wish", emoji: "\u2728" },
-  { key: "fear", emoji: "\u{1F61F}" },
-  { key: "enjoy", emoji: "\u{1F60D}" },
-  { key: "pay", emoji: "\u{1F4B0}" },
+  { key: "sell", emoji: "\u{1F3F7}\uFE0F" },
+  { key: "buy", emoji: "\u{1F6D2}" },
 ];
 const WISH_VOTED_KEY = "gwamo-wish-voted";
 const WISH_MINE_KEY = "gwamo-wish-mine";
+const MKT_MAX_BYTES = 50 * 1024 * 1024;
+// #Title# -> headline, links -> "Learn more"
+function MktRich({ text, learn }) {
+  const out = [];
+  let afterHead = false;
+  String(text || "").split(/(#[^#\n]{1,140}#)/g).forEach((part, i) => {
+    if (!part) return;
+    if (/^#[^#\n]{1,140}#$/.test(part)) { out.push(<strong key={`t${i}`} className="mkt-head">{part.slice(1, -1).trim()}</strong>); afterHead = true; return; }
+    if (afterHead) { part = part.replace(/^[ \t]*\n/, ""); afterHead = false; if (!part) return; }
+    part.split(/((?:https?:\/\/|www\.)[^\s<>"']+)/gi).forEach((bit, k) => {
+      if (!bit) return;
+      if (/^(?:https?:\/\/|www\.)/i.test(bit)) {
+        const clean = bit.replace(/[.,!?;:)]+$/, "");
+        const tail = bit.slice(clean.length);
+        const href = /^www\./i.test(clean) ? `https://${clean}` : clean;
+        out.push(<a key={`l${i}-${k}`} className="mkt-learn" href={href} target="_blank" rel="noopener noreferrer nofollow">{learn} {"\u2197"}</a>);
+        if (tail) out.push(<span key={`p${i}-${k}`}>{tail}</span>);
+      } else out.push(<span key={`s${i}-${k}`}>{bit}</span>);
+    });
+  });
+  return out;
+}
 function WishWall({ onClose }) {
   useEscapeToClose(onClose);
   const lang = useContext(GwamoLangContext);
@@ -3698,12 +3724,15 @@ function WishWall({ onClose }) {
   }, []);
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
-  const [sort, setSort] = useState("top");
+  const [sort, setSort] = useState("new");
   const [filter, setFilter] = useState("");
   const [kind, setKind] = useState("");
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
+  const [media, setMedia] = useState(null); // { file, src, kind }
+  const [pct, setPct] = useState(-1);
+  const fileRef = useRef(null);
   const [voted, setVoted] = useState(() => { try { return JSON.parse(localStorage.getItem(WISH_VOTED_KEY) || "[]"); } catch (e) { return []; } });
   const [myWishes, setMyWishes] = useState(() => { try { return JSON.parse(localStorage.getItem(WISH_MINE_KEY) || "[]"); } catch (e) { return []; } });
   const [askDel, setAskDel] = useState(0);
@@ -3715,7 +3744,7 @@ function WishWall({ onClose }) {
       openAsk(id);
     }, 550);
   };
-  // Own wish: Delete / Cancel. Someone else's wish: the owner of Gwamo can delete it with the PIN.
+  // Own ad: Delete / Cancel. Someone else's ad: the owner of Gwamo can delete it with the PIN.
   const openAsk = (id) => { setAskDel(id); setNote(""); setAskPin(""); };
   const [askPin, setAskPin] = useState("");
   const removeWithPin = async (id) => {
@@ -3753,12 +3782,45 @@ function WishWall({ onClose }) {
     } catch (e) { setError(w.failed); }
   }, [w.failed]);
   useEffect(() => { load(sort); }, [sort, load]);
+  useEffect(() => () => { if (media?.src) URL.revokeObjectURL(media.src); }, [media]);
+  const pickFile = (e) => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (!f) return;
+    const isVideo = String(f.type || "").startsWith("video/") || /\.(mp4|webm|mov|m4v)$/i.test(f.name || "");
+    if (!isVideo && !gwamoIsImageFile(f)) { setNote(w.bad_file); return; }
+    if (f.size > MKT_MAX_BYTES) { setNote(w.too_big); return; }
+    setNote("");
+    setMedia({ file: f, src: URL.createObjectURL(f), kind: isVideo ? "video" : "image" });
+  };
+  const uploadMedia = (file) => new Promise((resolve, reject) => {
+    const form = new FormData();
+    form.append("file", file, file.name || "upload");
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `${API_URL}/api/wishes/media`);
+    xhr.upload.onprogress = (ev) => { if (ev.lengthComputable) setPct(Math.round((ev.loaded / ev.total) * 100)); };
+    xhr.onload = () => {
+      let json = {};
+      try { json = JSON.parse(xhr.responseText || "{}"); } catch (er) { json = {}; }
+      if (xhr.status >= 200 && xhr.status < 300 && json.url) resolve(json); else reject(new Error(json.error || w.failed));
+    };
+    xhr.onerror = () => reject(new Error(w.failed));
+    xhr.send(form);
+  });
   const post = async () => {
     if (!kind) { setNote(w.pick); return; }
-    if (text.trim().length < 3 || busy) return;
+    if ((text.trim().length < 3 && !media) || busy) return;
     setBusy(true); setNote("");
     try {
-      const res = await fetch(`${API_URL}/api/wishes`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind, text: text.trim(), name: me.name, flag: me.flag, vid: gwamoPresenceId() }) });
+      let mediaUrl = "", mediaKind = "";
+      if (media) {
+        setPct(0);
+        const file = media.kind === "image" ? await gwamoPreparePicture(media.file) : media.file;
+        if (file.size > MKT_MAX_BYTES) throw new Error(w.too_big);
+        const up = await uploadMedia(file);
+        mediaUrl = up.url; mediaKind = up.media_kind || media.kind;
+      }
+      const res = await fetch(`${API_URL}/api/wishes`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind, text: text.trim() || (kind === "sell" ? w.kinds.sell : w.kinds.buy), name: me.name, flag: me.flag, vid: gwamoPresenceId(), media: mediaUrl, media_kind: mediaKind }) });
       const json = await res.json();
       if (!res.ok || !json.success) throw new Error(json.error || w.failed);
       if (json.created) {
@@ -3766,8 +3828,9 @@ function WishWall({ onClose }) {
         setMyWishes(next);
         try { localStorage.setItem(WISH_MINE_KEY, JSON.stringify(next)); } catch (e) { /* private mode */ }
       }
-      setText(""); setNote(w.posted); setSort("new"); setFilter(""); setData(json);
+      setText(""); setMedia(null); setKind(""); setNote(w.posted); setSort("new"); setFilter(""); setData(json);
     } catch (e) { setNote(e.message || w.failed); }
+    setPct(-1);
     setBusy(false);
   };
   const vote = async (id) => {
@@ -3787,7 +3850,7 @@ function WishWall({ onClose }) {
       const res = await fetch(`${API_URL}/api/wishes/delete`, { method: "POST", headers: { "Content-Type": "application/json", "X-Admin-Pin": pin }, body: JSON.stringify({ id }) });
       const json = await res.json();
       if (!res.ok || !json.success) { setNote(json.error || w.failed); setPinOk(false); return; }
-      setData(json); setSort("top");
+      setData(json);
     } catch (e) { setNote(w.failed); }
   };
   const checkPin = async () => {
@@ -3799,97 +3862,118 @@ function WishWall({ onClose }) {
   };
   const totals = data?.totals || {};
   const list = (data?.wishes || []).filter((x) => !filter || x.kind === filter);
-  const kindOf = (k) => WISH_KINDS.find((x) => x.key === k) || WISH_KINDS[1];
+  const today = new Date().toLocaleDateString(lang === "rw" ? "rw-RW" : "en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  const placeholder = kind === "sell" ? w.ph_sell : kind === "buy" ? w.ph_buy : w.ph_none;
   return createPortal(
-    <div className="modal-overlay wish-overlay" onClick={onClose}>
-      <div className="modal-card wish-card" onClick={(event) => event.stopPropagation()} role="dialog" aria-label={w.title}>
-        <div className="modal-header">
-          <h2>{w.title}</h2>
-          <button type="button" onClick={onClose} className="modal-close" aria-label="Close"><X size={20} strokeWidth={2.4} aria-hidden="true" /></button>
-        </div>
-        <p className="wish-lead">{w.lead}</p>
-        <div className="wish-form">
-          <div className="wish-kinds" role="group">
-            {WISH_KINDS.map((k) => (
-              <button type="button" key={k.key} className={`wish-kind${kind === k.key ? " is-on" : ""}`} aria-pressed={kind === k.key} onClick={() => { setKind(k.key); setNote(""); }}>
-                <span aria-hidden="true">{k.emoji}</span> {w.kinds[k.key]}
-              </button>
-            ))}
-          </div>
-          <textarea className="wish-input" value={text} maxLength={160} rows={2} placeholder={kind ? `${w.kinds[kind]}\u2026` : w.placeholder} onChange={(e) => setText(e.target.value)} />
-          <div className="wish-form-foot">
-            <small>{me.name ? w.as(`${me.name} ${me.flag}`.trim()) : w.anon} · {text.length}/160</small>
-            <button type="button" className="wish-post" onClick={post} disabled={busy || text.trim().length < 3}>{busy ? w.posting : w.post}</button>
-          </div>
-          {note && <p className="wish-note" role="status">{note}</p>}
-        </div>
-        <div className="wish-bar">
-          <div className="wish-filters">
-            <button type="button" className={`wish-chip${!filter ? " is-on" : ""}`} onClick={() => setFilter("")}>{w.all}</button>
-            {WISH_KINDS.map((k) => (
-              <button type="button" key={k.key} className={`wish-chip${filter === k.key ? " is-on" : ""}`} onClick={() => setFilter(filter === k.key ? "" : k.key)} aria-label={w.kinds[k.key]}>
-                {k.emoji} {totals[k.key]?.posts || 0}
-              </button>
-            ))}
-          </div>
-          <div className="wish-sort">
-            <button type="button" className={sort === "top" ? "is-on" : ""} onClick={() => setSort("top")}>{w.top}</button>
-            <button type="button" className={sort === "new" ? "is-on" : ""} onClick={() => setSort("new")}>{w.newest}</button>
-          </div>
-        </div>
-        <div className="wish-list">
-          {!data && !error && <p className="wish-empty">{w.loading}</p>}
-          {error && <p className="wish-empty">{error}</p>}
-          {data && !list.length && <p className="wish-empty">{w.empty}</p>}
-          {data && list.length > 0 && <p className="wish-hint">{w.hold}</p>}
-          {list.map((x) => {
-            const k = kindOf(x.kind);
-            const mine = voted.includes(x.id);
-            return (
-              <div className={`wish-item is-${x.kind}${myWishes.includes(x.id) ? " is-mine" : ""}${askDel === x.id ? " is-asking" : ""}`} key={x.id}
-                onPointerDown={() => startHold(x.id)} onPointerUp={endHold} onPointerLeave={endHold} onPointerCancel={endHold}
-                onContextMenu={(e) => { e.preventDefault(); endHold(); openAsk(x.id); }}>
-                {askDel === x.id && (
-                  <div className="wish-ask" onPointerDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()}>
-                    {myWishes.includes(x.id) ? (
-                      <button type="button" className="wish-ask-del" onClick={() => removeMine(x.id)}>{"\u{1F5D1}"} {w.del}</button>
-                    ) : pinOk ? (
-                      <button type="button" className="wish-ask-del" onClick={() => remove(x.id).then(() => setAskDel(0))}>{"\u{1F5D1}"} {w.del}</button>
-                    ) : (
-                      <span className="wish-ask-pin">
-                        <input type="password" inputMode="numeric" autoFocus value={askPin} onChange={(e) => setAskPin(e.target.value)} placeholder={w.pin} aria-label={w.pin}
-                          onKeyDown={(e) => { if (e.key === "Enter") removeWithPin(x.id); }} />
-                        <button type="button" className="wish-ask-del" onClick={() => removeWithPin(x.id)} disabled={!askPin.trim()}>{"\u{1F5D1}"}</button>
-                      </span>
-                    )}
-                    <button type="button" className="wish-ask-no" onClick={() => setAskDel(0)}>{w.cancel}</button>
-                  </div>
-                )}
-                {myWishes.includes(x.id) && askDel !== x.id && (
-                  <button type="button" className="wish-trash" onPointerDown={(e) => e.stopPropagation()} onClick={() => openAsk(x.id)} aria-label={w.del}>{"\u{1F5D1}"}</button>
-                )}
-                <div className="wish-item-main">
-                  <span className="wish-item-kind">{k.emoji} {w.kinds[x.kind] || ""}</span>
-                  <p className="wish-item-text">{x.text}</p>
-                  {(x.name || x.flag) && <span className="wish-item-who">{x.name} {x.flag}</span>}
-                </div>
-                <button type="button" className={`wish-metoo${mine ? " is-on" : ""}`} onClick={() => vote(x.id)} aria-pressed={mine} aria-label={`${w.metoo} ${x.votes || 0}`}>
-                  <span aria-hidden="true">{"\u{1F64C}"}</span><strong>{x.votes || 0}</strong><small>{w.metoo}</small>
+    <div className="modal-overlay wish-overlay mkt-overlay" onClick={onClose}>
+      <div className="mkt-paper" onClick={(event) => event.stopPropagation()} role="dialog" aria-label={w.title}>
+        <button type="button" onClick={onClose} className="mkt-close" aria-label="Close"><X size={20} strokeWidth={2.6} aria-hidden="true" /></button>
+        <header className="mkt-mast">
+          <div className="mkt-mast-top"><span>{w.edition}</span><span>{today}</span><span>{w.free}</span></div>
+          <h2 className="mkt-name">{w.paper}</h2>
+          <div className="mkt-ribbon"><span>{w.ribbon}</span></div>
+        </header>
+        <div className="mkt-scroll">
+          <section className="mkt-coupon">
+            <strong className="mkt-coupon-title">{"\u2702\uFE0F"} {w.place}</strong>
+            <div className="mkt-roles" role="group">
+              {WISH_KINDS.map((k) => (
+                <button type="button" key={k.key} className={`mkt-role is-${k.key}${kind === k.key ? " is-on" : ""}`} aria-pressed={kind === k.key} onClick={() => { setKind(k.key); setNote(""); }}>
+                  <span aria-hidden="true">{k.emoji}</span> {k.key === "sell" ? w.sell : w.buy}
                 </button>
-                {manage && pinOk && <button type="button" className="wish-del" onClick={() => remove(x.id)} aria-label={w.del}><X size={14} strokeWidth={2.6} aria-hidden="true" /></button>}
+              ))}
+            </div>
+            <textarea className="mkt-input" value={text} maxLength={1000} rows={4} placeholder={placeholder} disabled={!kind} onChange={(e) => setText(e.target.value)} />
+            <small className="mkt-tip">{w.tip}</small>
+            {media ? (
+              <div className="mkt-attached">
+                {media.kind === "video" ? <video src={media.src} muted playsInline /> : <img src={media.src} alt="" />}
+                <span>{media.file.name}<small>{(media.file.size / 1048576).toFixed(1)} MB</small></span>
+                <button type="button" onClick={() => setMedia(null)} disabled={busy} aria-label="Remove"><X size={16} strokeWidth={2.6} aria-hidden="true" /></button>
               </div>
-            );
-          })}
-        </div>
-        <div className="wish-manage">
-          {!manage && <button type="button" onClick={() => setManage(true)}>{w.manage}</button>}
-          {manage && !pinOk && (
-            <span className="wish-pin">
-              <input type="password" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value)} placeholder={w.pin} aria-label={w.pin} />
-              <button type="button" onClick={checkPin}>{w.ok}</button>
+            ) : (
+              <button type="button" className="mkt-attach" onClick={() => fileRef.current && fileRef.current.click()} disabled={!kind}>
+                {"\u{1F4CE}"} {w.attach} <small>{w.attach_limit}</small>
+              </button>
+            )}
+            <input ref={fileRef} type="file" accept="image/*,video/mp4,video/webm,video/quicktime,.heic,.heif,.mov,.m4v" hidden onChange={pickFile} />
+            {pct >= 0 && <div className="mkt-progress"><i style={{ width: `${Math.max(4, pct)}%` }} /><span>{pct === 0 ? w.preparing : w.uploading(pct)}</span></div>}
+            <div className="mkt-coupon-foot">
+              <small>{me.name ? w.as(`${me.name} ${me.flag}`.trim()) : w.anon} · {text.length}/1000</small>
+              <button type="button" className="mkt-post" onClick={post} disabled={busy || !kind || (text.trim().length < 3 && !media)}>{busy ? w.posting : w.post}</button>
+            </div>
+            {note && <p className="mkt-note" role="status">{note}</p>}
+          </section>
+          <div className="mkt-bar">
+            <div className="mkt-filters">
+              <button type="button" className={!filter ? "is-on" : ""} onClick={() => setFilter("")}>{w.all}</button>
+              <button type="button" className={filter === "sell" ? "is-on" : ""} onClick={() => setFilter(filter === "sell" ? "" : "sell")}>{"\u{1F3F7}\uFE0F"} {w.kinds.sell} {totals.sell?.posts || 0}</button>
+              <button type="button" className={filter === "buy" ? "is-on" : ""} onClick={() => setFilter(filter === "buy" ? "" : "buy")}>{"\u{1F6D2}"} {w.kinds.buy} {totals.buy?.posts || 0}</button>
+            </div>
+            <div className="mkt-sort">
+              <button type="button" className={sort === "new" ? "is-on" : ""} onClick={() => setSort("new")}>{w.newest}</button>
+              <button type="button" className={sort === "top" ? "is-on" : ""} onClick={() => setSort("top")}>{w.top}</button>
+            </div>
+          </div>
+          {!data && !error && <p className="mkt-empty">{w.loading}</p>}
+          {error && <p className="mkt-empty">{error}</p>}
+          {data && !list.length && <p className="mkt-empty">{w.empty}</p>}
+          {data && list.length > 0 && <p className="mkt-hint">{w.hold}</p>}
+          <div className="mkt-columns">
+            {list.map((x) => {
+              const mine = voted.includes(x.id);
+              const isAd = x.kind === "sell" || x.kind === "buy";
+              return (
+                <article className={`mkt-ad is-${isAd ? x.kind : "wish"}${myWishes.includes(x.id) ? " is-mine" : ""}${askDel === x.id ? " is-asking" : ""}`} key={x.id}
+                  onPointerDown={(e) => { if (!e.target.closest("a,button,video")) startHold(x.id); }} onPointerUp={endHold} onPointerLeave={endHold} onPointerCancel={endHold}
+                  onContextMenu={(e) => { if (e.target.closest("a,video")) return; e.preventDefault(); endHold(); openAsk(x.id); }}>
+                  {askDel === x.id && (
+                    <div className="wish-ask mkt-ask" onPointerDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()}>
+                      {myWishes.includes(x.id) ? (
+                        <button type="button" className="wish-ask-del" onClick={() => removeMine(x.id)}>{"\u{1F5D1}"} {w.del}</button>
+                      ) : pinOk ? (
+                        <button type="button" className="wish-ask-del" onClick={() => remove(x.id).then(() => setAskDel(0))}>{"\u{1F5D1}"} {w.del}</button>
+                      ) : (
+                        <span className="wish-ask-pin">
+                          <input type="password" inputMode="numeric" autoFocus value={askPin} onChange={(e) => setAskPin(e.target.value)} placeholder={w.pin} aria-label={w.pin}
+                            onKeyDown={(e) => { if (e.key === "Enter") removeWithPin(x.id); }} />
+                          <button type="button" className="wish-ask-del" onClick={() => removeWithPin(x.id)} disabled={!askPin.trim()}>{"\u{1F5D1}"}</button>
+                        </span>
+                      )}
+                      <button type="button" className="wish-ask-no" onClick={() => setAskDel(0)}>{w.cancel}</button>
+                    </div>
+                  )}
+                  {myWishes.includes(x.id) && askDel !== x.id && (
+                    <button type="button" className="wish-trash mkt-trash" onPointerDown={(e) => e.stopPropagation()} onClick={() => openAsk(x.id)} aria-label={w.del}>{"\u{1F5D1}"}</button>
+                  )}
+                  <span className="mkt-tag">{isAd ? (x.kind === "sell" ? "\u{1F3F7}\uFE0F " : "\u{1F6D2} ") : "\u2728 "}{w.kinds[x.kind] || w.kinds.wish}</span>
+                  {x.media && (x.media_kind === "video"
+                    ? <video className="mkt-media" src={x.media} controls playsInline preload="metadata" />
+                    : <img className="mkt-media" src={x.media} alt="" loading="lazy" />)}
+                  <p className="mkt-body"><MktRich text={x.text} learn={w.learn} /></p>
+                  <footer className="mkt-by">
+                    <span>{"\u2014"} {x.name || w.anon} {x.flag}<small>{new Date(Number(x.created_at) || Date.now()).toLocaleDateString(lang === "rw" ? "rw-RW" : "en-GB", { day: "numeric", month: "short" })}</small></span>
+                    <button type="button" className={`mkt-want${mine ? " is-on" : ""}`} onClick={() => vote(x.id)} aria-pressed={mine}>{"\u{1F64C}"} {w.metoo} <b>{x.votes || 0}</b></button>
+                  </footer>
+                  {manage && pinOk && <button type="button" className="wish-del" onClick={() => remove(x.id)} aria-label={w.del}><X size={14} strokeWidth={2.6} aria-hidden="true" /></button>}
+                </article>
+              );
+            })}
+          </div>
+          <footer className="mkt-foot">
+            <span>GWAMO.COM</span>
+            <span className="wish-manage mkt-manage">
+              {!manage && <button type="button" onClick={() => setManage(true)}>{w.manage}</button>}
+              {manage && !pinOk && (
+                <span className="wish-pin">
+                  <input type="password" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value)} placeholder={w.pin} aria-label={w.pin} />
+                  <button type="button" onClick={checkPin}>{w.ok}</button>
+                </span>
+              )}
+              {manage && pinOk && <button type="button" onClick={() => { setManage(false); setPinOk(false); setPin(""); }}>{w.done}</button>}
             </span>
-          )}
-          {manage && pinOk && <button type="button" onClick={() => { setManage(false); setPinOk(false); setPin(""); }}>{w.done}</button>}
+            <span>{w.page.toUpperCase()}</span>
+          </footer>
         </div>
       </div>
     </div>,
@@ -6018,6 +6102,82 @@ function HomeStylesInner() {
       .vrg-field { flex: 1 1 auto; }
       .vrg-field textarea { min-height: 44px; max-height: 110px; padding: 11px 14px; border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 22px; outline: none; font: inherit; font-size: 16px; line-height: 1.35; resize: none; overflow-y: auto; box-sizing: border-box; }
       .vrg-field .vr-neon-glow { padding: 11px 14px; border-radius: 22px; }
+      /* ---- Market wall: a colour-printed newspaper front page ---- */
+      .mkt-overlay { padding: 10px; }
+      .mkt-paper { position: relative; width: min(760px, 100%); max-height: calc(100svh - 20px); display: flex; flex-direction: column; overflow: hidden; color: #1d1712; border-radius: 4px;
+        background:
+          radial-gradient(rgba(60, 40, 20, 0.07) 1px, transparent 1.2px) 0 0 / 4px 4px,
+          linear-gradient(90deg, rgba(120, 90, 50, 0.08), transparent 8%, transparent 92%, rgba(120, 90, 50, 0.1)),
+          linear-gradient(180deg, #f8f1e2, #efe4cc);
+        box-shadow: 0 2px 0 #d9cdb3, 0 30px 70px rgba(0, 0, 0, 0.65), inset 0 0 60px rgba(150, 110, 60, 0.18); font-family: Georgia, "Times New Roman", "DejaVu Serif", serif;
+        animation: mkt-unfold 420ms cubic-bezier(.2, 1.2, .4, 1) both; }
+      @keyframes mkt-unfold { from { opacity: 0; transform: translateY(18px) rotate(-1.2deg) scale(0.96); } to { opacity: 1; transform: none; } }
+      .mkt-paper::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(90deg, transparent 49.6%, rgba(90, 60, 30, 0.07) 50%, transparent 50.4%); }
+      .mkt-close { position: absolute; top: 8px; right: 8px; z-index: 3; width: 36px; height: 36px; display: grid; place-items: center; padding: 0; border: 2px solid #1d1712; border-radius: 50%; color: #1d1712; background: #f8f1e2; cursor: pointer; }
+      .mkt-mast { flex: 0 0 auto; padding: 12px 18px 0; text-align: center; }
+      .mkt-mast-top { display: flex; justify-content: space-between; gap: 8px; padding: 0 44px 6px 0; border-bottom: 1px solid #1d1712; font-size: 11px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; }
+      .mkt-name { margin: 6px 0 4px; font-family: "Playfair Display", Georgia, "Times New Roman", serif; font-size: clamp(34px, 8.5vw, 64px); font-weight: 900; line-height: 1; letter-spacing: -0.01em; color: #111;
+        text-shadow: 1px 1px 0 rgba(200, 30, 30, 0.35); }
+      .mkt-ribbon { margin: 6px -18px 0; padding: 5px 0; border-top: 3px double #1d1712; border-bottom: 3px double #1d1712; background: linear-gradient(90deg, #d7261e, #f26a1b 50%, #d7261e); color: #fff; font-family: "DM Sans", system-ui, sans-serif; font-size: 13px; font-weight: 900; letter-spacing: 0.3em; text-transform: uppercase; }
+      .mkt-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 14px 16px 10px; }
+      .mkt-coupon { position: relative; padding: 14px; border: 2px dashed #1d1712; border-radius: 6px; background: rgba(255, 250, 238, 0.8); font-family: "DM Sans", system-ui, sans-serif; }
+      .mkt-coupon-title { display: block; margin-bottom: 10px; font-family: Georgia, serif; font-size: 20px; font-weight: 900; }
+      .mkt-roles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+      .mkt-role { min-height: 50px; padding: 8px 10px; border: 2px solid #1d1712; border-radius: 8px; color: #1d1712; background: #fffaf0; font: inherit; font-size: 15px; font-weight: 900; cursor: pointer; box-shadow: 3px 3px 0 #1d1712; transition: transform 120ms ease, box-shadow 120ms ease; }
+      .mkt-role:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 #1d1712; }
+      .mkt-role.is-sell.is-on { color: #fff; background: #d7261e; }
+      .mkt-role.is-buy.is-on { color: #fff; background: #1f4fb8; }
+      .mkt-input { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1.5px solid #8a7a62; border-radius: 6px; outline: none; color: #1d1712; background: #fff; font: inherit; font-size: 16px; line-height: 1.45; resize: vertical; }
+      .mkt-input:focus { border-color: #d7261e; box-shadow: 0 0 0 3px rgba(215, 38, 30, 0.15); }
+      .mkt-input:disabled { background: #f1eadb; }
+      .mkt-tip { display: block; margin: 5px 0 8px; color: #6b5d48; font-size: 12px; }
+      .mkt-attach { width: 100%; min-height: 44px; border: 1.5px dashed #8a7a62; border-radius: 8px; color: #1d1712; background: transparent; font: inherit; font-size: 14px; font-weight: 800; cursor: pointer; }
+      .mkt-attach small { color: #6b5d48; font-weight: 600; }
+      .mkt-attach:disabled { opacity: 0.5; cursor: default; }
+      .mkt-attached { display: flex; align-items: center; gap: 10px; padding: 6px; border: 1.5px solid #8a7a62; border-radius: 8px; background: #fff; }
+      .mkt-attached img, .mkt-attached video { width: 64px; height: 64px; border-radius: 4px; object-fit: cover; background: #000; }
+      .mkt-attached span { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 13px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .mkt-attached small { color: #6b5d48; font-weight: 600; }
+      .mkt-attached button { width: 30px; height: 30px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; color: #fff; background: #1d1712; cursor: pointer; }
+      .mkt-progress { position: relative; height: 22px; margin-top: 8px; border: 1.5px solid #1d1712; border-radius: 999px; overflow: hidden; background: #fff; }
+      .mkt-progress i { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, #f26a1b, #d7261e); transition: width 200ms ease; }
+      .mkt-progress span { position: relative; display: block; text-align: center; font-size: 12px; font-weight: 800; line-height: 19px; color: #1d1712; mix-blend-mode: multiply; }
+      .mkt-coupon-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; }
+      .mkt-coupon-foot small { color: #6b5d48; font-size: 12px; }
+      .mkt-post { min-height: 44px; padding: 0 20px; border: 2px solid #1d1712; border-radius: 999px; color: #fff; background: #1d1712; font: inherit; font-size: 15px; font-weight: 900; cursor: pointer; box-shadow: 3px 3px 0 #d7261e; }
+      .mkt-post:disabled { opacity: 0.4; cursor: default; }
+      .mkt-note { margin: 8px 0 0; color: #b3201a; font-size: 13.5px; font-weight: 800; }
+      .mkt-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 16px 0 6px; padding: 6px 0; border-top: 2px solid #1d1712; border-bottom: 1px solid #1d1712; font-family: "DM Sans", system-ui, sans-serif; }
+      .mkt-filters, .mkt-sort { display: flex; gap: 5px; overflow-x: auto; scrollbar-width: none; }
+      .mkt-filters button, .mkt-sort button { flex: 0 0 auto; padding: 5px 10px; border: 1.5px solid #1d1712; border-radius: 999px; color: #1d1712; background: transparent; font: inherit; font-size: 12.5px; font-weight: 800; cursor: pointer; white-space: nowrap; }
+      .mkt-filters button.is-on, .mkt-sort button.is-on { color: #fff; background: #1d1712; }
+      .mkt-empty { margin: 22px 0; text-align: center; font-style: italic; font-size: 16px; color: #5a4c38; }
+      .mkt-hint { margin: 0 0 8px; text-align: center; color: #7a6a52; font-family: "DM Sans", system-ui, sans-serif; font-size: 11.5px; }
+      .mkt-columns { columns: 2 260px; column-gap: 22px; column-rule: 1px solid rgba(29, 23, 18, 0.35); }
+      .mkt-ad { position: relative; break-inside: avoid; margin: 0 0 18px; padding-bottom: 12px; border-bottom: 1px solid rgba(29, 23, 18, 0.3); -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+      .mkt-ad.is-mine { box-shadow: -6px 0 0 -3px #f2b630; }
+      .mkt-tag { display: inline-block; margin-bottom: 6px; padding: 2px 8px; color: #fff; background: #d7261e; font-family: "DM Sans", system-ui, sans-serif; font-size: 11px; font-weight: 900; letter-spacing: 0.12em; text-transform: uppercase; }
+      .mkt-ad.is-buy .mkt-tag { background: #1f4fb8; }
+      .mkt-ad.is-wish .mkt-tag { background: #7a5a2a; }
+      .mkt-media { display: block; width: 100%; max-height: 360px; margin: 2px 0 8px; object-fit: cover; background: #222; border: 1px solid #1d1712; filter: saturate(1.08) contrast(1.04); box-shadow: 2px 2px 0 rgba(29, 23, 18, 0.25); }
+      video.mkt-media { object-fit: contain; background: #000; }
+      .mkt-body { margin: 0; font-size: 16px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; color: #231b14; }
+      .mkt-body::first-letter { font-size: 1.15em; }
+      .mkt-head { display: block; margin: 2px 0 4px; font-family: "Playfair Display", Georgia, serif; font-size: 1.32em; font-weight: 900; line-height: 1.15; color: #111; }
+      .mkt-learn { display: inline-block; margin: 2px 2px; padding: 1px 6px; border-radius: 4px; color: #1a73ff; font-family: "DM Sans", system-ui, sans-serif; font-weight: 900; text-decoration: none; text-shadow: 0 0 6px rgba(40, 130, 255, 0.75), 0 0 14px rgba(40, 130, 255, 0.45); box-shadow: inset 0 0 0 1.5px rgba(26, 115, 255, 0.6), 0 0 10px rgba(40, 130, 255, 0.35); animation: mkt-glow 2.4s ease-in-out infinite; }
+      @keyframes mkt-glow { 0%, 100% { text-shadow: 0 0 5px rgba(40, 130, 255, 0.7), 0 0 12px rgba(40, 130, 255, 0.4); } 50% { text-shadow: 0 0 9px rgba(60, 150, 255, 1), 0 0 20px rgba(60, 150, 255, 0.7); } }
+      .mkt-by { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; font-family: "DM Sans", system-ui, sans-serif; font-size: 12.5px; font-style: italic; color: #4a3d2c; }
+      .mkt-by small { margin-left: 6px; font-style: normal; color: #8a7a62; }
+      .mkt-want { flex: 0 0 auto; padding: 5px 10px; border: 1.5px solid #1d1712; border-radius: 999px; color: #1d1712; background: #fffaf0; font: inherit; font-style: normal; font-size: 12.5px; font-weight: 800; cursor: pointer; }
+      .mkt-want.is-on { color: #fff; background: #d7261e; border-color: #d7261e; }
+      .mkt-trash { top: 0; right: 0; background: #fffaf0; border-color: #1d1712; }
+      .mkt-ask { border-radius: 4px; }
+      .mkt-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 6px; padding-top: 8px; border-top: 2px solid #1d1712; font-family: "DM Sans", system-ui, sans-serif; font-size: 11px; font-weight: 900; letter-spacing: 0.14em; }
+      .mkt-manage { padding: 0; }
+      .mkt-manage button { color: #6b5d48 !important; letter-spacing: 0; }
+      .mkt-manage input { color: #1d1712 !important; background: #fff !important; border-color: #8a7a62 !important; }
+      @media (max-width: 480px) { .mkt-scroll { padding: 12px 12px 8px; } .mkt-mast-top span:nth-child(1) { display: none; } }
+      @media (prefers-reduced-motion: reduce) { .mkt-paper, .mkt-learn { animation: none; } }
       /* ---- Wish wall ---- */
 
       .wish-overlay { z-index: 10050; }
