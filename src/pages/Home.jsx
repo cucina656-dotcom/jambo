@@ -405,6 +405,7 @@ const GwamoTopBar = memo(function GwamoTopBar({ onOpenInfo, lang, onLang, page, 
           <span className="gwamo-tagline">{t("tagline")}</span>
         </div>
         <div className="topbar-actions">
+          <GwamoChatLamp onHome={onHome} page={page} />
           <button type="button" className="menu-button" onClick={() => setShowMenu((value) => !value)} aria-label="Menu" aria-haspopup="true" aria-expanded={showMenu}>
             <Menu size={24} strokeWidth={2} />
           </button>
@@ -429,6 +430,28 @@ const GwamoTopBar = memo(function GwamoTopBar({ onOpenInfo, lang, onLang, page, 
     </header>
   );
 });
+
+// 💬 in the top bar, next to the menu: opens the live group chat. It glows like a lamp while someone writes,
+// and shows how many new messages came while the chat was closed.
+function GwamoChatLamp({ onHome, page }) {
+  const [sig, setSig] = useState({ unread: 0, typing: false });
+  useEffect(() => {
+    const on = (e) => setSig({ unread: Number(e.detail?.unread) || 0, typing: Boolean(e.detail?.typing) });
+    window.addEventListener("gwamo-chat-signal", on);
+    return () => window.removeEventListener("gwamo-chat-signal", on);
+  }, []);
+  const lit = sig.unread > 0 || sig.typing;
+  const open = () => {
+    if (page !== "online" && onHome) { onHome(); setTimeout(() => window.dispatchEvent(new Event("gwamo-open-chat")), 250); return; }
+    window.dispatchEvent(new Event("gwamo-open-chat"));
+  };
+  return (
+    <button type="button" className={`gw-chat-lamp${lit ? " is-lit" : ""}${sig.typing ? " is-typing" : ""}`} onClick={open} aria-label={sig.unread ? `Chat, ${sig.unread} new` : "Chat"}>
+      <span aria-hidden="true">{"\u{1F4AC}"}</span>
+      {sig.unread > 0 && <b className="gw-chat-lamp-count">{sig.unread > 9 ? "9+" : sig.unread}</b>}
+    </button>
+  );
+}
 
 const VOICE_PROFILE_KEY = "gwamo-voice-profile";
 // While this browser is talking in the room (any tab), other Gwamo tabs of this browser stay silent,
@@ -871,12 +894,15 @@ function VoicePortal({ children }) {
 const GW_GC_TEXT = {
   en: { title: "Gwamo Live chat", online: (n) => `${n} online`, typing: (n) => `${n} is typing\u2026`, typing2: (n) => `${n} are typing\u2026`,
     reply: "Reply", copy: "Copy", photo: "Photo", empty: "No messages yet. Say hi \u{1F44B}", fresh: "new", replying: "Replying to", sending: "Sending\u2026",
-    you: "You", today: "Today", yesterday: "Yesterday", place: "Message", failed: "Could not send. Tap to try again.", pic: "Picture or GIF" },
+    you: "You", today: "Today", yesterday: "Yesterday", place: "Message", failed: "Could not send. Tap to try again.", pic: "Picture or GIF",
+    del: "Delete", watching: "You're watching. Connect to write and reply.", connect: "Connect now", expire: "Messages delete themselves after 10 hours" },
   rw: { title: "Ikiganiro cya Gwamo Live", online: (n) => `${n} bari kumurongo`, typing: (n) => `${n} arandika\u2026`, typing2: (n) => `${n} barandika\u2026`,
     reply: "Subiza", copy: "Koporora", photo: "Ifoto", empty: "Nta butumwa buraza. Suhuza abandi \u{1F44B}", fresh: "bishya", replying: "Usubiza", sending: "Biroherezwa\u2026",
-    you: "Wowe", today: "Uyu munsi", yesterday: "Ejo hashize", place: "Ubutumwa", failed: "Ntibyoherejwe. Kanda wongere ugerageze.", pic: "Ifoto cyangwa GIF" },
+    you: "Wowe", today: "Uyu munsi", yesterday: "Ejo hashize", place: "Ubutumwa", failed: "Ntibyoherejwe. Kanda wongere ugerageze.", pic: "Ifoto cyangwa GIF",
+    del: "Siba", watching: "Urareba gusa. Injira kugira ngo wandike kandi usubize.", connect: "Injira ubu", expire: "Ubutumwa bwisiba nyuma y'amasaha 10" },
 };
 const GW_GC_MAX = 200; // messages kept on screen
+const GW_GC_LIFE_MS = 10 * 3600 * 1000; // a message deletes itself after 10 hours
 function gwGcDay(at, g) {
   const d = new Date(at), now = new Date();
   const same = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
@@ -885,7 +911,7 @@ function gwGcDay(at, g) {
   if (same(d, y)) return g.yesterday;
   return d.toLocaleDateString([], { weekday: "long", day: "numeric", month: "short" });
 }
-function GwGroupChat({ thread, myId, online, typingNames, text, setText, onSend, onClose, onImage, lang }) {
+function GwGroupChat({ thread, myId, online, typingNames, text, setText, onSend, onClose, onImage, lang, canWrite = true, onConnect, onDelete }) {
   const g = GW_GC_TEXT[lang] || GW_GC_TEXT.en;
   const listRef = useRef(null);
   const fileRef = useRef(null);
@@ -898,6 +924,7 @@ function GwGroupChat({ thread, myId, online, typingNames, text, setText, onSend,
   const atBottomRef = useRef(true);
   const lastLenRef = useRef(0);
   const swipe = useRef(null);
+  const heldAtRef = useRef(0); // the click that follows a hold must not close the menu
   // phone back button closes the chat
   useEffect(() => {
     document.documentElement.classList.add("gw-chatting");
@@ -942,6 +969,7 @@ function GwGroupChat({ thread, myId, online, typingNames, text, setText, onSend,
     atBottomRef.current = true;
   };
   const startReply = (m) => {
+    if (!canWrite) return;
     setReply({ id: m.id, n: m.pid === myId ? g.you : m.name, x: String(m.text || "").slice(0, 140), img: m.img ? 1 : 0 });
     setMenuFor("");
     setTimeout(() => inputRef.current && inputRef.current.focus(), 30);
@@ -956,7 +984,7 @@ function GwGroupChat({ thread, myId, online, typingNames, text, setText, onSend,
   const down = (e, m) => {
     if (e.button > 0) return;
     const el = e.currentTarget;
-    swipe.current = { m, el, x: e.clientX, y: e.clientY, dx: 0, moved: false, timer: setTimeout(() => { if (swipe.current && !swipe.current.moved) { setMenuFor(m.id); if (navigator.vibrate) try { navigator.vibrate(25); } catch (er) { /* ignore */ } } }, 480) };
+    swipe.current = { m, el, x: e.clientX, y: e.clientY, dx: 0, moved: false, timer: setTimeout(() => { if (swipe.current && !swipe.current.moved) { heldAtRef.current = Date.now(); setMenuFor(m.id); if (navigator.vibrate) try { navigator.vibrate(25); } catch (er) { /* ignore */ } } }, 480) };
   };
   const move = (e) => {
     const s = swipe.current;
@@ -988,8 +1016,9 @@ function GwGroupChat({ thread, myId, online, typingNames, text, setText, onSend,
           <small className={names.length ? "is-typing" : ""}>{sub}</small>
         </span>
       </header>
-      <div className="vrg-list" ref={listRef} onScroll={onScroll} onClick={() => menuFor && setMenuFor("")}>
+      <div className="vrg-list" ref={listRef} onScroll={onScroll} onClick={() => { if (menuFor && Date.now() - heldAtRef.current > 450) setMenuFor(""); }}>
         {!thread.length && <p className="vrg-empty">{g.empty}</p>}
+        <p className="vrg-expire">{"\u23F3"} {g.expire}</p>
         {thread.map((m) => {
           const mine = m.pid === myId;
           const day = gwGcDay(m.at, g);
@@ -1021,10 +1050,11 @@ function GwGroupChat({ thread, myId, online, typingNames, text, setText, onSend,
                   )}
                   {m.text && <p className="vrg-text"><VrNeon text={m.text} /></p>}
                   <span className="vrg-time">{m.failed ? g.failed : m.pending ? g.sending : time}</span>
-                  <button type="button" className="vrg-reply-btn" onClick={(e) => { e.stopPropagation(); startReply(m); }} aria-label={g.reply}>{"\u21A9"}</button>
+                  {canWrite && <button type="button" className="vrg-reply-btn" onClick={(e) => { e.stopPropagation(); startReply(m); }} aria-label={g.reply}>{"\u21A9"}</button>}
                   {menuFor === m.id && (
                     <span className="vrg-menu" onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>
-                      <button type="button" onClick={() => startReply(m)}>{"\u21A9"} {g.reply}</button>
+                      {mine && onDelete && <button type="button" className="vrg-menu-del" onClick={() => { setMenuFor(""); onDelete(m); }}>{"\u{1F5D1}"} {g.del}</button>}
+                      {canWrite && <button type="button" onClick={() => startReply(m)}>{"\u21A9"} {g.reply}</button>}
                       {m.text && <button type="button" onClick={() => { try { navigator.clipboard.writeText(m.text); } catch (er) { /* ignore */ } setMenuFor(""); }}>{"\u29C9"} {g.copy}</button>}
                     </span>
                   )}
@@ -1036,20 +1066,26 @@ function GwGroupChat({ thread, myId, online, typingNames, text, setText, onSend,
       </div>
       {fresh > 0 && <button type="button" className="vrg-fresh" onClick={() => toBottom(true)}>{"\u2193"} {fresh} {g.fresh}</button>}
       <div className="vrg-foot">
-        {reply && (
+        {!canWrite && (
+          <div className="vrg-watch">
+            <span>{"\u{1F440}"} {g.watching}</span>
+            <button type="button" onClick={onConnect}>{g.connect}</button>
+          </div>
+        )}
+        {canWrite && reply && (
           <div className="vrg-replybar">
             <span><strong>{g.replying} {reply.n}</strong><small>{reply.img ? `\u{1F4F7} ${reply.x || g.photo}` : reply.x}</small></span>
             <button type="button" onClick={() => setReply(null)} aria-label="Cancel reply"><X size={16} strokeWidth={2.6} aria-hidden="true" /></button>
           </div>
         )}
-        {pick && (
+        {canWrite && pick && (
           <div className="vrg-pick">
             <img src={pick.src} alt="" />
             <span>{pick.file.name}</span>
             <button type="button" onClick={() => setPick(null)} aria-label="Remove picture"><X size={16} strokeWidth={2.6} aria-hidden="true" /></button>
           </div>
         )}
-        <div className="vrg-compose">
+        {canWrite && <div className="vrg-compose">
           <button type="button" className="vrg-attach" onClick={() => fileRef.current && fileRef.current.click()} aria-label={g.pic}><ImageIcon size={21} strokeWidth={2.2} aria-hidden="true" /></button>
           <input ref={fileRef} type="file" accept="image/*,.gif,.heic,.heif" hidden onChange={choose} />
           <div className="vr-neon-field vrg-field">
@@ -1060,7 +1096,7 @@ function GwGroupChat({ thread, myId, online, typingNames, text, setText, onSend,
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !("ontouchstart" in window)) { e.preventDefault(); send(); } }} />
           </div>
           <button type="button" className="vrg-send" onClick={send} disabled={!text.trim() && !pick} aria-label="Send"><SendHorizontal size={20} strokeWidth={2.4} aria-hidden="true" /></button>
-        </div>
+        </div>}
       </div>
     </div>,
     document.body
@@ -2501,12 +2537,12 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
     setTimeout(() => setFloats((list) => list.filter((r) => r.id !== id)), 2500);
   }, []);
   // A chat line appears on everyone's screen and fades away after a while (the last few stay visible).
-  const addChat = useCallback((from, text) => {
+  const addChat = useCallback((from, text, tid = "") => {
     const clean = String(text || "").replace(/\s+/g, " ").trim().slice(0, VOICE_CHAT_MAX);
     if (!clean) return;
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     // Each person's newest message stays under their badge until they write again or leave.
-    setChat((list) => [...list.filter((m) => m.pid !== from.pid).slice(-(VOICE_CHAT_KEEP - 1)), { id, ...from, text: clean, at: Date.now() }]);
+    setChat((list) => [...list.filter((m) => m.pid !== from.pid).slice(-(VOICE_CHAT_KEEP - 1)), { id, tid, ...from, text: clean, at: Date.now() }]);
   }, []);
   const clearTyping = useCallback((pid) => {
     if (!pid) return;
@@ -2533,11 +2569,17 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
       const msg = JSON.parse(new TextDecoder().decode(payload));
       if (msg && msg.t === "r") showReaction(participant?.identity || "", String(msg.e || ""));
       if (msg && msg.t === "y") markTyping(participant?.identity || "");
+      if (msg && msg.t === "d" && msg.i) {
+        // the writer deleted their message: remove it everywhere (only their own)
+        const who = participant?.identity || "";
+        setThread((list) => list.filter((x) => !(x.id === msg.i && x.pid === who)));
+        setChat((list) => list.filter((x) => !(x.tid === msg.i && x.pid === who)));
+      }
       if (msg && msg.t === "m") {
         clearTyping(participant?.identity || "");
         const m = voiceParseMeta(participant?.metadata);
         const from = { pid: participant?.identity || "", name: participant?.name || m.u || "Guest", flag: m.f || "", avatar: m.a || "" };
-        addChat(from, msg.x || (msg.g ? "\u{1F4F7}" : ""));
+        addChat(from, msg.x || (msg.g ? "\u{1F4F7}" : ""), String(msg.i || ""));
         const img = typeof msg.g === "string" && /\/feedx\/live_chat_image\//.test(msg.g) ? msg.g : "";
         const reply = msg.rp && typeof msg.rp === "object" ? { id: String(msg.rp.id || ""), n: String(msg.rp.n || "").slice(0, 40), x: String(msg.rp.x || "").slice(0, 140), img: msg.rp.img ? 1 : 0 } : null;
         addThread({ id: String(msg.i || `${from.pid}-${Date.now()}`), ...from, text: String(msg.x || "").slice(0, VOICE_CHAT_MAX), img, reply: reply && reply.id ? reply : null, at: Date.now() });
@@ -2985,7 +3027,7 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
       if (img) payload.g = img;
       if (m.reply) payload.rp = m.reply;
       await room.localParticipant.publishData(new TextEncoder().encode(JSON.stringify(payload)), { reliable: true, topic: "chat" });
-      addChat({ pid, name: m.name, flag: m.flag, avatar: m.avatar, mine: true }, m.text || (img ? "\u{1F4F7}" : ""));
+      addChat({ pid, name: m.name, flag: m.flag, avatar: m.avatar, mine: true }, m.text || (img ? "\u{1F4F7}" : ""), m.id);
       addThread({ id: m.id, img: img || m.img, uploaded: img, pending: false, failed: false });
       // kept 24 h on the server, so people who join later can read it
       fetch(`${API_URL}/api/voice/chat`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: joinTokenRef.current, id: m.id, text: m.text || "", img, reply: m.reply || null }) }).catch(() => {});
@@ -2993,7 +3035,45 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
       addThread({ id: m.id, pending: false, failed: true });
     }
   };
-  // Earlier messages (last 24 h) when the chat opens.
+  const deleteGroup = (m) => {
+    const room = roomRef.current;
+    setThread((list) => list.filter((x) => x.id !== m.id));
+    setChat((list) => list.filter((x) => x.tid !== m.id));
+    if (room && status === "connected") {
+      try { room.localParticipant.publishData(new TextEncoder().encode(JSON.stringify({ t: "d", i: m.id })), { reliable: true, topic: "chat" }).catch(() => {}); } catch (e) { /* ignore */ }
+    }
+    if (joinTokenRef.current) fetch(`${API_URL}/api/voice/chat/delete`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: joinTokenRef.current, id: m.id }) }).catch(() => {});
+  };
+  // Messages delete themselves after 10 hours (also on screen).
+  useEffect(() => {
+    const prune = () => {
+      const edge = Date.now() - GW_GC_LIFE_MS;
+      setThread((list) => (list.some((x) => x.at < edge) ? list.filter((x) => x.at >= edge) : list));
+      setChat((list) => (list.some((x) => x.at < edge) ? list.filter((x) => x.at >= edge) : list));
+    };
+    prune();
+    const timer = setInterval(prune, 60000);
+    return () => clearInterval(timer);
+  }, []);
+  // 💬 lamp in the top bar: opens the chat, and lights up when someone writes or a new message comes.
+  const [unread, setUnread] = useState(0);
+  const seenThreadRef = useRef(0);
+  useEffect(() => {
+    const added = thread.slice(seenThreadRef.current).filter((x) => !x.mine && x.pid !== (roomRef.current?.localParticipant?.identity || "")).length;
+    seenThreadRef.current = thread.length;
+    if (chatOpen) { setUnread(0); return; }
+    if (added > 0) setUnread((n) => Math.min(99, n + added));
+  }, [thread.length, chatOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+  const someoneTyping = Object.keys(typing).some((pid) => pid !== (roomRef.current?.localParticipant?.identity || ""));
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent("gwamo-chat-signal", { detail: { unread: chatOpen ? 0 : unread, typing: someoneTyping } }));
+  }, [unread, someoneTyping, chatOpen]);
+  useEffect(() => {
+    const open = () => { setUnread(0); setChatOpen(true); };
+    window.addEventListener("gwamo-open-chat", open);
+    return () => window.removeEventListener("gwamo-open-chat", open);
+  }, []);
+  // Earlier messages (last 10 h) when the chat opens.
   useEffect(() => {
     if (!chatOpen) return;
     let gone = false;
@@ -3552,7 +3632,7 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
       <div ref={listenHostRef} className="voice-audio-host" aria-hidden="true"></div>
 
       <div className="vr-sr" aria-live="polite">{chat.length ? `${chat[chat.length - 1].name}: ${chat[chat.length - 1].text}` : ""}</div>
-      {live && chatOpen && (
+      {chatOpen && (
         <GwGroupChat
           thread={thread}
           myId={roomRef.current?.localParticipant?.identity || ""}
@@ -3562,13 +3642,15 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
           setText={setChatText}
           onSend={sendGroup}
           onImage={(src, name) => setZoom({ src, name })}
+          canWrite={live}
+          onDelete={live ? deleteGroup : undefined}
+          onConnect={() => { setChatOpen(false); try { if (window.history.state && window.history.state.gwChat) window.history.back(); } catch (e) { /* ignore */ } setFormError(""); setAskOpen(true); }}
           onClose={(fromBack) => { setChatOpen(false); if (!fromBack) { try { if (window.history.state && window.history.state.gwChat) window.history.back(); } catch (e) { /* ignore */ } } }}
           lang={roomLang}
         />
       )}
       {live && (
         <div className="vr-react-bar" role="group" aria-label="Reactions">
-          <button type="button" className={`vr-chat-toggle vr-draggable${chatOpen ? " is-on" : ""}`} onClick={() => setChatOpen((v) => !v)} aria-pressed={chatOpen} aria-label="Write a message" {...dragUi("react:chat")}>{"\u{1F4AC}"}</button>
           {VOICE_REACTIONS.map((e) => <button type="button" key={e} className="vr-draggable" onClick={() => sendReaction(e)} aria-label={`Send ${e}`} {...dragUi(`react:${e}`)}>{e}</button>)}
         </div>
       )}
@@ -6178,6 +6260,22 @@ function HomeStylesInner() {
       .mkt-manage input { color: #1d1712 !important; background: #fff !important; border-color: #8a7a62 !important; }
       @media (max-width: 480px) { .mkt-scroll { padding: 12px 12px 8px; } .mkt-mast-top span:nth-child(1) { display: none; } }
       @media (prefers-reduced-motion: reduce) { .mkt-paper, .mkt-learn { animation: none; } }
+      /* ---- 💬 chat lamp in the top bar ---- */
+      .gw-chat-lamp { position: relative; width: 44px; height: 44px; margin-right: 6px; display: grid; place-items: center; padding: 0; border: 1.5px solid rgba(255, 138, 31, 0.45); border-radius: 50%; background: rgba(255, 138, 31, 0.08); font-size: 21px; cursor: pointer; transition: box-shadow 200ms ease, background 200ms ease; }
+      .gw-chat-lamp span { filter: grayscale(0.35) brightness(0.9); transition: filter 200ms ease; }
+      .gw-chat-lamp.is-lit { border-color: #ffd166; background: radial-gradient(circle, rgba(255, 214, 102, 0.55), rgba(255, 138, 31, 0.25) 60%, rgba(255, 138, 31, 0.05)); animation: gw-lamp 1.4s ease-in-out infinite; }
+      .gw-chat-lamp.is-lit span { filter: drop-shadow(0 0 6px #ffd166) brightness(1.15); }
+      .gw-chat-lamp.is-typing { animation-duration: 0.7s; }
+      @keyframes gw-lamp { 0%, 100% { box-shadow: 0 0 6px rgba(255, 200, 80, 0.5), 0 0 0 rgba(255, 138, 31, 0); } 50% { box-shadow: 0 0 18px rgba(255, 214, 102, 0.95), 0 0 36px rgba(255, 138, 31, 0.6); } }
+      .gw-chat-lamp-count { position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 999px; color: #fff; background: #e5261f; box-shadow: 0 0 8px rgba(229, 38, 31, 0.8); font-size: 11px; font-weight: 900; line-height: 18px; text-align: center; }
+      .topbar-actions { display: flex; align-items: center; }
+      /* ---- group chat: watching, delete, 10 h ---- */
+      .vrg-expire { align-self: center; margin: 4px 0 6px; padding: 3px 10px; border-radius: 999px; color: rgba(255, 255, 255, 0.55); background: rgba(255, 255, 255, 0.05); font-size: 11.5px; }
+      .vrg-menu-del { color: #ffb1a8 !important; }
+      .vrg-menu-del:hover, .vrg-menu-del:active { background: rgba(229, 38, 31, 0.3) !important; }
+      .vrg-watch { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 4px 6px 8px; }
+      .vrg-watch span { color: rgba(255, 255, 255, 0.8); font-size: 13.5px; }
+      .vrg-watch button { flex: 0 0 auto; min-height: 42px; padding: 0 18px; border: 0; border-radius: 999px; color: #fff; background: linear-gradient(135deg, #ff8a1f, #e5261f); box-shadow: 0 0 14px rgba(255, 106, 26, 0.6); font: inherit; font-size: 14.5px; font-weight: 800; cursor: pointer; }
       /* ---- Wish wall ---- */
 
       .wish-overlay { z-index: 10050; }
