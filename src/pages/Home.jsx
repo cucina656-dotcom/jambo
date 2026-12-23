@@ -10,8 +10,9 @@ import {
   useRef,
   useState,
   memo,
+  Fragment,
 } from "react";
-import { X, Menu, Info, HelpCircle, ShieldCheck, Music, Users, Eye, EyeOff, Share2, Sparkles, Play, Pause, RotateCcw, RotateCw, SkipForward, Video, VideoOff, Volume2, VolumeX } from "lucide-react";
+import { X, Menu, Info, HelpCircle, ShieldCheck, Music, Users, Eye, EyeOff, Share2, Sparkles, Play, Pause, RotateCcw, RotateCw, SkipForward, Video, VideoOff, Volume2, VolumeX, ArrowLeft, ImageIcon, SendHorizontal } from "lucide-react";
 import countries from "world-countries";
 
 const API_URL = "https://kitchenbrain.cucina656.workers.dev";
@@ -862,6 +863,208 @@ function VoiceAvatar({ avatar, flag, size = 60, label = "", onZoom, videoTrack =
 function VoicePortal({ children }) {
   if (typeof document === "undefined") return null;
   return createPortal(<div className="online-voice-portal">{children}</div>, document.body);
+}
+
+// ---- Live group chat, full screen (works like a WhatsApp group, in Gwamo's neon look) ----
+// Opens from 💬. Everything else on the screen is hidden while it is open. Swipe a message right (or hold it,
+// or tap ↩ on a computer) to reply to it. 🖼 sends a picture or a GIF. Phone "back" closes the chat.
+const GW_GC_TEXT = {
+  en: { title: "Gwamo Live chat", online: (n) => `${n} online`, typing: (n) => `${n} is typing\u2026`, typing2: (n) => `${n} are typing\u2026`,
+    reply: "Reply", copy: "Copy", photo: "Photo", empty: "No messages yet. Say hi \u{1F44B}", fresh: "new", replying: "Replying to", sending: "Sending\u2026",
+    you: "You", today: "Today", yesterday: "Yesterday", place: "Message", failed: "Could not send. Tap to try again.", pic: "Picture or GIF" },
+  rw: { title: "Ikiganiro cya Gwamo Live", online: (n) => `${n} bari kumurongo`, typing: (n) => `${n} arandika\u2026`, typing2: (n) => `${n} barandika\u2026`,
+    reply: "Subiza", copy: "Koporora", photo: "Ifoto", empty: "Nta butumwa buraza. Suhuza abandi \u{1F44B}", fresh: "bishya", replying: "Usubiza", sending: "Biroherezwa\u2026",
+    you: "Wowe", today: "Uyu munsi", yesterday: "Ejo hashize", place: "Ubutumwa", failed: "Ntibyoherejwe. Kanda wongere ugerageze.", pic: "Ifoto cyangwa GIF" },
+};
+const GW_GC_MAX = 200; // messages kept on screen
+function gwGcDay(at, g) {
+  const d = new Date(at), now = new Date();
+  const same = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  if (same(d, now)) return g.today;
+  const y = new Date(now); y.setDate(now.getDate() - 1);
+  if (same(d, y)) return g.yesterday;
+  return d.toLocaleDateString([], { weekday: "long", day: "numeric", month: "short" });
+}
+function GwGroupChat({ thread, myId, online, typingNames, text, setText, onSend, onClose, onImage, lang }) {
+  const g = GW_GC_TEXT[lang] || GW_GC_TEXT.en;
+  const listRef = useRef(null);
+  const fileRef = useRef(null);
+  const inputRef = useRef(null);
+  const [reply, setReply] = useState(null);
+  const [pick, setPick] = useState(null); // { file, src }
+  const [menuFor, setMenuFor] = useState("");
+  const [fresh, setFresh] = useState(0);
+  const [flash, setFlash] = useState("");
+  const atBottomRef = useRef(true);
+  const lastLenRef = useRef(0);
+  const swipe = useRef(null);
+  // phone back button closes the chat
+  useEffect(() => {
+    document.documentElement.classList.add("gw-chatting");
+    try { window.history.pushState({ gwChat: 1 }, ""); } catch (e) { /* ignore */ }
+    const onPop = () => onClose(true);
+    const onKey = (e) => { if (e.key === "Escape" && !document.querySelector(".voice-zoom")) onClose(); };
+    window.addEventListener("popstate", onPop);
+    window.addEventListener("keydown", onKey);
+    return () => { document.documentElement.classList.remove("gw-chatting"); window.removeEventListener("popstate", onPop); window.removeEventListener("keydown", onKey); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const toBottom = (smooth) => { const el = listRef.current; if (el) el.scrollTo({ top: el.scrollHeight, behavior: smooth ? "smooth" : "auto" }); setFresh(0); };
+  useEffect(() => { toBottom(false); setTimeout(() => toBottom(false), 120); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const added = thread.length - lastLenRef.current;
+    lastLenRef.current = thread.length;
+    if (added <= 0) return;
+    const last = thread[thread.length - 1];
+    if (atBottomRef.current || (last && last.pid === myId)) requestAnimationFrame(() => toBottom(true));
+    else setFresh((n) => n + added);
+  }, [thread.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  const onScroll = () => {
+    const el = listRef.current;
+    if (!el) return;
+    atBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 90;
+    if (atBottomRef.current && fresh) setFresh(0);
+  };
+  useEffect(() => () => { if (pick?.src) URL.revokeObjectURL(pick.src); }, [pick]);
+  const choose = (e) => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (!f) return;
+    if (!gwamoIsImageFile(f)) return;
+    setPick({ file: f, src: URL.createObjectURL(f) });
+    setTimeout(() => inputRef.current && inputRef.current.focus(), 50);
+  };
+  const send = () => {
+    const body = text.replace(/[ \t]+/g, " ").trim().slice(0, VOICE_CHAT_MAX);
+    if (!body && !pick) return;
+    onSend({ text: body, file: pick ? pick.file : null, reply });
+    setText(""); setReply(null); setPick(null);
+    if (inputRef.current) inputRef.current.style.height = "";
+    atBottomRef.current = true;
+  };
+  const startReply = (m) => {
+    setReply({ id: m.id, n: m.pid === myId ? g.you : m.name, x: String(m.text || "").slice(0, 140), img: m.img ? 1 : 0 });
+    setMenuFor("");
+    setTimeout(() => inputRef.current && inputRef.current.focus(), 30);
+  };
+  const jumpTo = (id) => {
+    const el = listRef.current && listRef.current.querySelector(`[data-mid="${CSS.escape(id)}"]`);
+    if (!el) return;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    setFlash(id); setTimeout(() => setFlash(""), 1400);
+  };
+  // swipe right to reply (touch), hold for the menu
+  const down = (e, m) => {
+    if (e.button > 0) return;
+    const el = e.currentTarget;
+    swipe.current = { m, el, x: e.clientX, y: e.clientY, dx: 0, moved: false, timer: setTimeout(() => { if (swipe.current && !swipe.current.moved) { setMenuFor(m.id); if (navigator.vibrate) try { navigator.vibrate(25); } catch (er) { /* ignore */ } } }, 480) };
+  };
+  const move = (e) => {
+    const s = swipe.current;
+    if (!s) return;
+    const dx = e.clientX - s.x, dy = e.clientY - s.y;
+    if (!s.moved && Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) { clearTimeout(s.timer); swipe.current = null; return; } // scrolling
+    if (Math.abs(dx) > 6) { s.moved = true; clearTimeout(s.timer); }
+    s.dx = Math.max(0, Math.min(80, dx));
+    s.el.style.transform = `translateX(${s.dx}px)`;
+  };
+  const up = () => {
+    const s = swipe.current;
+    swipe.current = null;
+    if (!s) return;
+    clearTimeout(s.timer);
+    s.el.style.transform = "";
+    if (s.dx > 56) startReply(s.m);
+  };
+  const names = typingNames.slice(0, 2);
+  const sub = names.length ? (typingNames.length > 1 ? g.typing2(names.join(", ")) : g.typing(names[0])) : g.online(online);
+  let lastDay = "", prev = null;
+  return createPortal(
+    <div className="vrg" role="dialog" aria-modal="true" aria-label={g.title}>
+      <header className="vrg-head">
+        <button type="button" className="vrg-back" onClick={() => onClose()} aria-label="Back"><ArrowLeft size={22} strokeWidth={2.4} aria-hidden="true" /></button>
+        <span className="vrg-head-icon" aria-hidden="true">{"\u{1F4AC}"}</span>
+        <span className="vrg-head-text">
+          <strong>{g.title}</strong>
+          <small className={names.length ? "is-typing" : ""}>{sub}</small>
+        </span>
+      </header>
+      <div className="vrg-list" ref={listRef} onScroll={onScroll} onClick={() => menuFor && setMenuFor("")}>
+        {!thread.length && <p className="vrg-empty">{g.empty}</p>}
+        {thread.map((m) => {
+          const mine = m.pid === myId;
+          const day = gwGcDay(m.at, g);
+          const showDay = day !== lastDay;
+          lastDay = day;
+          const first = showDay || !prev || prev.pid !== m.pid || m.at - prev.at > 5 * 60000;
+          prev = m;
+          const time = new Date(m.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+          return (
+            <Fragment key={m.id}>
+              {showDay && <div className="vrg-day"><span>{day}</span></div>}
+              <div className={`vrg-row${mine ? " is-mine" : ""}${first ? " is-first" : ""}${flash === m.id ? " is-flash" : ""}`} data-mid={m.id} style={mine ? undefined : vrNeon(m.pid)}>
+                {!mine && (first
+                  ? <span className="vrg-ava">{m.avatar ? <img src={m.avatar} alt="" loading="lazy" /> : <RoundFlag className="voice-flag-avatar" flag={m.flag || "\u{1F30D}"} />}</span>
+                  : <span className="vrg-ava is-gap" aria-hidden="true"></span>)}
+                <div className={`vrg-bubble${m.img ? " has-img" : ""}${m.failed ? " is-failed" : ""}`}
+                  onPointerDown={(e) => down(e, m)} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onPointerLeave={() => swipe.current && up()}
+                  onContextMenu={(e) => { e.preventDefault(); setMenuFor(m.id); }}
+                  onClick={m.failed ? () => onSend({ retry: m }) : undefined}>
+                  {!mine && first && <span className="vrg-name">{m.name}{m.flag ? ` ${m.flag}` : ""}</span>}
+                  {m.reply && (
+                    <button type="button" className="vrg-quote" onClick={(e) => { e.stopPropagation(); jumpTo(m.reply.id); }}>
+                      <strong>{m.reply.n}</strong>
+                      <span>{m.reply.img ? `\u{1F4F7} ${m.reply.x || g.photo}` : m.reply.x}</span>
+                    </button>
+                  )}
+                  {m.img && (
+                    <img className="vrg-img" src={m.img} alt={g.photo} loading="lazy" draggable={false} onClick={(e) => { e.stopPropagation(); if (!m.pending) onImage(m.img, m.name); }} />
+                  )}
+                  {m.text && <p className="vrg-text"><VrNeon text={m.text} /></p>}
+                  <span className="vrg-time">{m.failed ? g.failed : m.pending ? g.sending : time}</span>
+                  <button type="button" className="vrg-reply-btn" onClick={(e) => { e.stopPropagation(); startReply(m); }} aria-label={g.reply}>{"\u21A9"}</button>
+                  {menuFor === m.id && (
+                    <span className="vrg-menu" onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>
+                      <button type="button" onClick={() => startReply(m)}>{"\u21A9"} {g.reply}</button>
+                      {m.text && <button type="button" onClick={() => { try { navigator.clipboard.writeText(m.text); } catch (er) { /* ignore */ } setMenuFor(""); }}>{"\u29C9"} {g.copy}</button>}
+                    </span>
+                  )}
+                </div>
+              </div>
+            </Fragment>
+          );
+        })}
+      </div>
+      {fresh > 0 && <button type="button" className="vrg-fresh" onClick={() => toBottom(true)}>{"\u2193"} {fresh} {g.fresh}</button>}
+      <div className="vrg-foot">
+        {reply && (
+          <div className="vrg-replybar">
+            <span><strong>{g.replying} {reply.n}</strong><small>{reply.img ? `\u{1F4F7} ${reply.x || g.photo}` : reply.x}</small></span>
+            <button type="button" onClick={() => setReply(null)} aria-label="Cancel reply"><X size={16} strokeWidth={2.6} aria-hidden="true" /></button>
+          </div>
+        )}
+        {pick && (
+          <div className="vrg-pick">
+            <img src={pick.src} alt="" />
+            <span>{pick.file.name}</span>
+            <button type="button" onClick={() => setPick(null)} aria-label="Remove picture"><X size={16} strokeWidth={2.6} aria-hidden="true" /></button>
+          </div>
+        )}
+        <div className="vrg-compose">
+          <button type="button" className="vrg-attach" onClick={() => fileRef.current && fileRef.current.click()} aria-label={g.pic}><ImageIcon size={21} strokeWidth={2.2} aria-hidden="true" /></button>
+          <input ref={fileRef} type="file" accept="image/*,.gif,.heic,.heif" hidden onChange={choose} />
+          <div className="vr-neon-field vrg-field">
+            <div className="vr-neon-glow" aria-hidden="true">{text ? <VrNeon text={text} pop /> : null}{"\u200b"}</div>
+            <textarea ref={inputRef} rows={1} value={text} maxLength={VOICE_CHAT_MAX} placeholder={g.place} aria-label={g.place} spellCheck={false} enterKeyHint="send"
+              onChange={(e) => { setText(e.target.value); const el = e.target; el.style.height = "auto"; el.style.height = `${Math.min(el.scrollHeight, 110)}px`; }}
+              onScroll={(e) => { const gl = e.target.previousSibling; if (gl) gl.scrollTop = e.target.scrollTop; }}
+              onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !("ontouchstart" in window)) { e.preventDefault(); send(); } }} />
+          </div>
+          <button type="button" className="vrg-send" onClick={send} disabled={!text.trim() && !pick} aria-label="Send"><SendHorizontal size={20} strokeWidth={2.4} aria-hidden="true" /></button>
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
 }
 
 function VoiceZoom({ zoom, onClose }) {
@@ -2163,6 +2366,19 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
   const [cardBusy, setCardBusy] = useState(false);
   // Live chat (messages on screen, real time, nothing stored)
   const [chat, setChat] = useState([]);
+  const [thread, setThread] = useState([]); // full group chat (every message, oldest first)
+  const joinTokenRef = useRef("");
+  const addThread = useCallback((m) => {
+    if (!m || !m.id) return;
+    setThread((list) => {
+      const i = list.findIndex((x) => x.id === m.id);
+      if (i >= 0) { const n = list.slice(); n[i] = { ...list[i], ...m }; return n; }
+      if (!m.text && !m.img) return list;
+      const n = [...list, m];
+      if (n.length > 1 && n[n.length - 2].at > m.at) n.sort((a, b) => a.at - b.at);
+      return n.slice(-GW_GC_MAX);
+    });
+  }, []);
   const [chatOpen, setChatOpen] = useState(false);
   const [chatText, setChatText] = useState("");
   const lastChatRef = useRef(0);
@@ -2320,10 +2536,14 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
       if (msg && msg.t === "m") {
         clearTyping(participant?.identity || "");
         const m = voiceParseMeta(participant?.metadata);
-        addChat({ pid: participant?.identity || "", name: participant?.name || m.u || "Guest", flag: m.f || "", avatar: m.a || "" }, msg.x);
+        const from = { pid: participant?.identity || "", name: participant?.name || m.u || "Guest", flag: m.f || "", avatar: m.a || "" };
+        addChat(from, msg.x || (msg.g ? "\u{1F4F7}" : ""));
+        const img = typeof msg.g === "string" && /\/feedx\/live_chat_image\//.test(msg.g) ? msg.g : "";
+        const reply = msg.rp && typeof msg.rp === "object" ? { id: String(msg.rp.id || ""), n: String(msg.rp.n || "").slice(0, 40), x: String(msg.rp.x || "").slice(0, 140), img: msg.rp.img ? 1 : 0 } : null;
+        addThread({ id: String(msg.i || `${from.pid}-${Date.now()}`), ...from, text: String(msg.x || "").slice(0, VOICE_CHAT_MAX), img, reply: reply && reply.id ? reply : null, at: Date.now() });
       }
     } catch (e) { /* not ours */ }
-  }, [showReaction, addChat, markTyping, clearTyping]);
+  }, [showReaction, addChat, addThread, markTyping, clearTyping]);
 
   const stopListening = useCallback(() => {
     listenGenRef.current += 1;
@@ -2516,6 +2736,7 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
         autoRejoin();
       });
     roomRef.current = room;
+    joinTokenRef.current = data.token || "";
     await room.connect(data.url, data.token);
     if (room.localParticipant?.permissions) setMicLocked(room.localParticipant.permissions.canPublish === false);
     setStatus("connected");
@@ -2733,6 +2954,54 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
   };
   const finishGuide = () => { setGuideStep(0); try { localStorage.setItem(GWAMO_GUIDE_KEY, "1"); } catch (e) { /* ignore */ } };
 
+  const sendGroup = async ({ text = "", file = null, reply = null, retry = null }) => {
+    const room = roomRef.current;
+    if (!room || status !== "connected") return;
+    const me = profileRef.current || {};
+    const pid = room.localParticipant.identity;
+    let m = retry ? { ...retry, failed: false, pending: true } : {
+      id: `${pid}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      pid, name: me.username || username, flag: me.flag || "", avatar: me.avatar || "", mine: true,
+      text, img: "", reply, at: Date.now(), pending: true, localFile: file,
+    };
+    if (file && !m.img) m.img = URL.createObjectURL(file); // show it at once while it uploads
+    addThread(m);
+    clearTyping(pid);
+    lastTypingSentRef.current = 0;
+    try {
+      let img = retry && retry.uploaded ? retry.uploaded : "";
+      const f = m.localFile;
+      if (f && !img) {
+        const ready = await gwamoPreparePicture(f);
+        const form = new FormData();
+        form.append("token", joinTokenRef.current);
+        form.append("file", ready, ready.name || "picture.jpg");
+        const res = await fetch(`${API_URL}/api/voice/chat/image`, { method: "POST", body: form });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || !json.url) throw new Error(json.error || "upload failed");
+        img = json.url;
+      }
+      const payload = { t: "m", x: m.text || "", i: m.id };
+      if (img) payload.g = img;
+      if (m.reply) payload.rp = m.reply;
+      await room.localParticipant.publishData(new TextEncoder().encode(JSON.stringify(payload)), { reliable: true, topic: "chat" });
+      addChat({ pid, name: m.name, flag: m.flag, avatar: m.avatar, mine: true }, m.text || (img ? "\u{1F4F7}" : ""));
+      addThread({ id: m.id, img: img || m.img, uploaded: img, pending: false, failed: false });
+      // kept 24 h on the server, so people who join later can read it
+      fetch(`${API_URL}/api/voice/chat`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: joinTokenRef.current, id: m.id, text: m.text || "", img, reply: m.reply || null }) }).catch(() => {});
+    } catch (e) {
+      addThread({ id: m.id, pending: false, failed: true });
+    }
+  };
+  // Earlier messages (last 24 h) when the chat opens.
+  useEffect(() => {
+    if (!chatOpen) return;
+    let gone = false;
+    fetch(`${API_URL}/api/voice/chat?room=${encodeURIComponent(roomSlug || "general")}`, { cache: "no-store" })
+      .then((r) => r.json()).then((json) => { if (!gone && json && Array.isArray(json.messages)) json.messages.forEach((m) => addThread(m)); })
+      .catch(() => {});
+    return () => { gone = true; };
+  }, [chatOpen, roomSlug, addThread]);
   const sendChat = (event) => {
     event?.preventDefault();
     const room = roomRef.current;
@@ -3284,17 +3553,18 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
 
       <div className="vr-sr" aria-live="polite">{chat.length ? `${chat[chat.length - 1].name}: ${chat[chat.length - 1].text}` : ""}</div>
       {live && chatOpen && (
-        <form className="vr-chat-input" onSubmit={sendChat}>
-          <div className="vr-neon-field">
-            <div className="vr-neon-glow" aria-hidden="true">{chatText ? <VrNeon text={chatText} pop /> : null}{"\u200b"}</div>
-            <textarea rows={1} value={chatText} maxLength={VOICE_CHAT_MAX} onChange={(e) => { setChatText(e.target.value); const el = e.target; el.style.height = "auto"; el.style.height = `${Math.min(el.scrollHeight, 64)}px`; }}
-              onScroll={(e) => { const g = e.target.previousSibling; if (g) g.scrollTop = e.target.scrollTop; }}
-              onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendChat(e); e.target.style.height = ""; } }}
-              placeholder={t("chat_placeholder")} autoFocus enterKeyHint="send" aria-label={t("chat_placeholder")} spellCheck={false} />
-          </div>
-          {chatText.length > VOICE_CHAT_MAX - 200 && <span className="vr-chat-count">{VOICE_CHAT_MAX - chatText.length}</span>}
-          <button type="submit" disabled={!chatText.trim()}>{t("chat_send")}</button>
-        </form>
+        <GwGroupChat
+          thread={thread}
+          myId={roomRef.current?.localParticipant?.identity || ""}
+          online={participants.length || 1}
+          typingNames={Object.keys(typing).filter((pid) => pid !== (roomRef.current?.localParticipant?.identity || "")).map((pid) => (participants.find((p) => p.id === pid) || {}).name).filter(Boolean)}
+          text={chatText}
+          setText={setChatText}
+          onSend={sendGroup}
+          onImage={(src, name) => setZoom({ src, name })}
+          onClose={(fromBack) => { setChatOpen(false); if (!fromBack) { try { if (window.history.state && window.history.state.gwChat) window.history.back(); } catch (e) { /* ignore */ } } }}
+          lang={roomLang}
+        />
       )}
       {live && (
         <div className="vr-react-bar" role="group" aria-label="Reactions">
@@ -5680,6 +5950,74 @@ function HomeStylesInner() {
       .voice-zoom-live-tag { position: absolute; top: 12px; left: 12px; display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px; color: #fff; background: rgba(0, 0, 0, 0.55); font-size: 12px; font-weight: 800; letter-spacing: 0.08em; }
       .voice-zoom-live-tag i { width: 8px; height: 8px; border-radius: 50%; background: #ff3b30; box-shadow: 0 0 8px #ff3b30; animation: online-live-pulse 1.4s ease-in-out infinite; }
       .online-person-avatar.has-video.is-zoomable { padding: 0; border: 0; cursor: zoom-in; }
+      /* ---- full-screen live group chat ---- */
+      html.gw-chatting, html.gw-chatting body { overflow: hidden; }
+      html.gw-chatting .online-voice-page > *:not(.vr-bg) { visibility: hidden !important; }
+      .vrg { position: fixed; inset: 0; z-index: 3000; display: flex; flex-direction: column; color: #fff;
+        background: radial-gradient(120% 60% at 0% 0%, rgba(255, 122, 26, 0.16), transparent 60%), radial-gradient(90% 50% at 100% 100%, rgba(229, 38, 31, 0.14), transparent 60%), rgba(7, 4, 3, 0.94);
+        animation: vr-reader-fade 180ms ease-out both; }
+      .vrg-head { flex: 0 0 auto; display: flex; align-items: center; gap: 10px; padding: calc(8px + env(safe-area-inset-top)) 12px 8px; border-bottom: 1px solid rgba(255, 138, 31, 0.25); background: rgba(10, 5, 3, 0.85); box-shadow: 0 0 18px rgba(255, 106, 26, 0.18); }
+      .vrg-back { width: 40px; height: 40px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; color: #fff; background: transparent; cursor: pointer; }
+      .vrg-back:active { background: rgba(255, 255, 255, 0.1); }
+      .vrg-head-icon { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; background: linear-gradient(135deg, #ff8a1f, #e5261f); box-shadow: 0 0 14px rgba(255, 106, 26, 0.55); font-size: 20px; }
+      .vrg-head-text { display: flex; flex-direction: column; min-width: 0; }
+      .vrg-head-text strong { font-size: 16px; font-weight: 800; }
+      .vrg-head-text small { color: rgba(255, 255, 255, 0.65); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .vrg-head-text small.is-typing { color: #ffd166; }
+      .vrg-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 10px 10px 14px; display: flex; flex-direction: column; gap: 3px; -webkit-overflow-scrolling: touch; }
+      .vrg-empty { margin: auto; color: rgba(255, 255, 255, 0.6); font-size: 15px; text-align: center; }
+      .vrg-day { align-self: center; margin: 10px 0 6px; }
+      .vrg-day span { display: inline-block; padding: 4px 12px; border-radius: 999px; color: rgba(255, 255, 255, 0.8); background: rgba(255, 255, 255, 0.08); font-size: 12px; font-weight: 700; }
+      .vrg-row { display: flex; align-items: flex-end; gap: 6px; max-width: 100%; }
+      .vrg-row.is-first { margin-top: 6px; }
+      .vrg-row.is-mine { justify-content: flex-end; }
+      .vrg-ava { flex: 0 0 auto; width: 30px; height: 30px; border-radius: 50%; overflow: hidden; align-self: flex-start; margin-top: 2px; box-shadow: 0 0 0 1.5px var(--neon, #ff8a1f); }
+      .vrg-ava.is-gap { box-shadow: none; }
+      .vrg-ava img, .vrg-ava .voice-flag-avatar { width: 100%; height: 100%; object-fit: cover; display: block; }
+      .vrg-bubble { position: relative; max-width: min(78%, 440px); padding: 7px 10px 5px; border: 1px solid var(--neon, rgba(255, 255, 255, 0.18)); border-radius: 4px 16px 16px 16px; background: rgba(255, 255, 255, 0.06);
+        box-shadow: 0 0 8px var(--neon-glow, transparent); transition: transform 160ms ease; touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+      .vrg-row:not(.is-first) .vrg-bubble { border-radius: 16px; }
+      .vrg-row.is-mine .vrg-bubble { border-color: #ff8a1f; border-radius: 16px 4px 16px 16px; background: linear-gradient(135deg, rgba(255, 138, 31, 0.24), rgba(229, 38, 31, 0.18)); box-shadow: 0 0 10px rgba(255, 106, 26, 0.45); }
+      .vrg-row.is-mine:not(.is-first) .vrg-bubble { border-radius: 16px; }
+      .vrg-row.is-flash .vrg-bubble { animation: vrg-flash 1.2s ease-out; }
+      @keyframes vrg-flash { 0%, 40% { box-shadow: 0 0 0 3px #ffd166, 0 0 22px #ffd166; } 100% { } }
+      .vrg-bubble.is-failed { border-color: #ff3b30; cursor: pointer; }
+      .vrg-name { display: block; margin-bottom: 2px; color: var(--neon, #ff8a1f); font-size: 12.5px; font-weight: 800; text-shadow: 0 0 6px var(--neon-glow, transparent); }
+      .vrg-text { margin: 0; font-size: 15.5px; font-weight: 700; line-height: 1.38; white-space: pre-wrap; overflow-wrap: anywhere; }
+      .vrg-text .vr-sms-word { display: inline; white-space: normal; }
+      .vrg-img { display: block; max-width: 100%; width: 240px; max-height: 300px; margin: 2px 0 4px; border-radius: 12px; object-fit: cover; background: rgba(0, 0, 0, 0.4); cursor: zoom-in; }
+      .vrg-bubble.has-img { padding: 5px 5px 4px; }
+      .vrg-bubble.has-img .vrg-name, .vrg-bubble.has-img .vrg-text, .vrg-bubble.has-img .vrg-quote { margin-left: 5px; margin-right: 5px; }
+      .vrg-time { display: block; margin-top: 2px; color: rgba(255, 255, 255, 0.55); font-size: 10.5px; text-align: right; }
+      .vrg-bubble.is-failed .vrg-time { color: #ff8b80; }
+      .vrg-quote { display: flex; flex-direction: column; width: 100%; box-sizing: border-box; margin: 2px 0 4px; padding: 5px 8px; border: 0; border-left: 3px solid #ffd166; border-radius: 8px; color: #fff; background: rgba(0, 0, 0, 0.3); text-align: left; font: inherit; cursor: pointer; }
+      .vrg-quote strong { color: #ffd166; font-size: 12px; }
+      .vrg-quote span { color: rgba(255, 255, 255, 0.75); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .vrg-reply-btn { position: absolute; top: 50%; right: -34px; width: 28px; height: 28px; margin-top: -14px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; color: #fff; background: rgba(255, 255, 255, 0.12); opacity: 0; cursor: pointer; transition: opacity 150ms ease; }
+      .vrg-row.is-mine .vrg-reply-btn { right: auto; left: -34px; }
+      @media (hover: hover) { .vrg-bubble:hover .vrg-reply-btn { opacity: 1; } }
+      .vrg-menu { position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; display: flex; gap: 4px; padding: 4px; border-radius: 12px; background: #1c0e08; border: 1px solid rgba(255, 138, 31, 0.4); box-shadow: 0 8px 22px rgba(0, 0, 0, 0.6); animation: vr-reader-fade 120ms ease-out both; }
+      .vrg-row.is-mine .vrg-menu { left: auto; right: 0; }
+      .vrg-menu button { padding: 7px 12px; border: 0; border-radius: 8px; color: #fff; background: transparent; font: inherit; font-size: 14px; font-weight: 700; white-space: nowrap; cursor: pointer; }
+      .vrg-menu button:hover, .vrg-menu button:active { background: rgba(255, 138, 31, 0.2); }
+      .vrg-fresh { position: absolute; right: 14px; bottom: calc(86px + env(safe-area-inset-bottom)); z-index: 4; padding: 7px 12px; border: 0; border-radius: 999px; color: #fff; background: linear-gradient(135deg, #ff8a1f, #e5261f); box-shadow: 0 0 14px rgba(255, 106, 26, 0.6); font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; }
+      .vrg-foot { flex: 0 0 auto; padding: 6px 8px calc(8px + env(safe-area-inset-bottom)); border-top: 1px solid rgba(255, 138, 31, 0.2); background: rgba(10, 5, 3, 0.9); }
+      .vrg-replybar, .vrg-pick { display: flex; align-items: center; gap: 10px; margin: 0 4px 6px; padding: 6px 8px 6px 10px; border-left: 3px solid #ffd166; border-radius: 10px; background: rgba(255, 255, 255, 0.07); }
+      .vrg-replybar span { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+      .vrg-replybar strong { color: #ffd166; font-size: 12.5px; }
+      .vrg-replybar small { color: rgba(255, 255, 255, 0.7); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .vrg-replybar button, .vrg-pick button { flex: 0 0 auto; width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; color: #fff; background: rgba(0, 0, 0, 0.4); cursor: pointer; }
+      .vrg-pick { border-left-color: #ff8a1f; }
+      .vrg-pick img { width: 46px; height: 46px; border-radius: 8px; object-fit: cover; }
+      .vrg-pick span { flex: 1; min-width: 0; color: rgba(255, 255, 255, 0.75); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .vrg-compose { display: flex; align-items: flex-end; gap: 6px; }
+      .vrg-attach, .vrg-send { flex: 0 0 auto; width: 44px; height: 44px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; color: #fff; cursor: pointer; }
+      .vrg-attach { background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.16); }
+      .vrg-send { background: linear-gradient(135deg, #ff8a1f, #e5261f); box-shadow: 0 0 14px rgba(255, 106, 26, 0.6); transition: opacity 150ms ease, transform 150ms ease; }
+      .vrg-send:disabled { opacity: 0.4; box-shadow: none; transform: scale(0.92); }
+      .vrg-field { flex: 1 1 auto; }
+      .vrg-field textarea { min-height: 44px; max-height: 110px; padding: 11px 14px; border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 22px; outline: none; font: inherit; font-size: 16px; line-height: 1.35; resize: none; overflow-y: auto; box-sizing: border-box; }
+      .vrg-field .vr-neon-glow { padding: 11px 14px; border-radius: 22px; }
       /* ---- Wish wall ---- */
 
       .wish-overlay { z-index: 10050; }
