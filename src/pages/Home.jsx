@@ -1001,6 +1001,7 @@ function GwGroupChat({ thread, myId, myOwner = "", online, typingNames, text, se
     if (!s) return;
     clearTimeout(s.timer);
     s.el.style.transform = "";
+    if (s.moved) heldAtRef.current = Date.now(); // a swipe is not a tap
     if (s.dx > 56) startReply(s.m);
   };
   const names = typingNames.slice(0, 2);
@@ -1037,7 +1038,12 @@ function GwGroupChat({ thread, myId, myOwner = "", online, typingNames, text, se
                 <div className={`vrg-bubble${m.img ? " has-img" : ""}${m.failed ? " is-failed" : ""}`}
                   onPointerDown={(e) => down(e, m)} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onPointerLeave={() => swipe.current && up()}
                   onContextMenu={(e) => { e.preventDefault(); setMenuFor(m.id); }}
-                  onClick={m.failed ? () => onSend({ retry: m }) : undefined}>
+                  onClick={(e) => {
+                    if (m.failed) { onSend({ retry: m }); return; }
+                    if (Date.now() - heldAtRef.current < 450) return; // a hold just opened it
+                    e.stopPropagation();
+                    setMenuFor(menuFor === m.id ? "" : m.id);
+                  }}>
                   {!mine && first && <span className="vrg-name">{m.name}{m.flag ? ` ${m.flag}` : ""}{/^host_\d+$/.test(String(m.pid || "")) && <i className="vrg-host">{"\u{1F916}"} Host</i>}</span>}
                   {m.reply && (
                     <button type="button" className="vrg-quote" onClick={(e) => { e.stopPropagation(); jumpTo(m.reply.id); }}>
@@ -1517,11 +1523,31 @@ async function gwamoDecodePicture(f) {
     img.src = url;
   });
 }
+// Some phone galleries hand over pictures with no type: give the file its proper type from the name.
+function gwamoTypedPicture(f) {
+  if (f.type) return f;
+  const ext = String(f.name || "").toLowerCase().split(".").pop();
+  const t = { jpg: "image/jpeg", jpeg: "image/jpeg", jfif: "image/jpeg", png: "image/png", webp: "image/webp", gif: "image/gif" }[ext];
+  return t ? new File([f], f.name, { type: t }) : f;
+}
 async function gwamoPreparePicture(f) {
   const type = String(f.type || "").toLowerCase();
   const name = String(f.name || "picture");
   // Moving GIFs and SVG drawings stay as they are (turning them into JPEG would stop them moving / blur them).
-  if (type === "image/gif" || /\.gif$/i.test(name) || type === "image/svg+xml" || /\.svg$/i.test(name)) return f;
+  if (type === "image/gif" || /\.gif$/i.test(name) || type === "image/svg+xml" || /\.svg$/i.test(name)) return gwamoTypedPicture(f);
+  try {
+    // Very big photos (50–200 megapixels) can be too much for a phone to shrink: allow 25 s, then send the original.
+    return await Promise.race([
+      gwamoShrinkPicture(f, type, name),
+      new Promise((_, reject) => setTimeout(() => reject(new Error("slow")), 25000)),
+    ]);
+  } catch (e) {
+    const orig = gwamoTypedPicture(f);
+    if (/^image\/(jpeg|png|webp)$/.test(orig.type)) return orig; // the server takes the original as it is
+    throw e;
+  }
+}
+async function gwamoShrinkPicture(f, type, name) {
   const pic = await gwamoDecodePicture(f);
   const w = pic.width || pic.naturalWidth, h = pic.height || pic.naturalHeight;
   const easy = /^image\/(jpeg|png|webp)$/.test(type) && Math.max(w, h) <= GW_PIC_MAX_SIDE && f.size <= 2.5 * 1024 * 1024;
@@ -1533,6 +1559,8 @@ async function gwamoPreparePicture(f) {
   ctx.fillStyle = "#000"; ctx.fillRect(0, 0, c.width, c.height);
   ctx.drawImage(pic, 0, 0, c.width, c.height);
   const blob = await new Promise((res) => c.toBlob(res, "image/jpeg", 0.88));
+  if (pic.close) try { pic.close(); } catch (e) { /* free the memory now */ }
+  c.width = 0; c.height = 0;
   if (!blob) throw new Error("Could not prepare this picture.");
   return new File([blob], name.replace(/\.[^.]+$/, "") + ".jpg", { type: "image/jpeg" });
 }
@@ -3761,7 +3789,8 @@ const WISH_TEXT = {
     top: "Top", newest: "New", all: "All", metoo: "Interested", empty: "No ads yet. Be the first to sell or buy!",
     pick: "Choose Seller or Buyer first", loading: "Printing\u2026", failed: "Could not load. Try again.", learn: "Learn more",
     manage: "Manage", pin: "PIN", ok: "OK", del: "Delete", done: "Done", posted: "Your ad is in the paper \u{1F4F0}",
-    hold: "Tap \u{1F5D1} or hold an ad to delete it", only_own: "You can delete only your own ads", deleted: "Deleted", cancel: "Cancel", page: "Page 1",
+    hold: "Tap \u270F\uFE0F to edit or \u{1F5D1} to delete your ad", only_own: "You can delete only your own ads", deleted: "Deleted", cancel: "Cancel", page: "Page 1",
+    edit: "Edit", editing: "Edit your ad", save: "Save changes", saving: "Saving\u2026", saved: "Your ad is updated \u2713", keep_media: "Current photo/video", replace: "Replace",
   },
   rw: {
     title: "Isoko", paper: "Isoko rya Gwamo", edition: "Inomero y'uyu munsi", free: "Ubuntu", ribbon: "Gura \u00b7 Gurisha \u00b7 Huza",
@@ -3775,7 +3804,8 @@ const WISH_TEXT = {
     top: "Ibikunzwe", newest: "Bishya", all: "Byose", metoo: "Ndabishaka", empty: "Nta matangazo araba. Ba uwa mbere ugurisha cyangwa ugura!",
     pick: "Banza uhitemo Ugurisha cyangwa Ugura", loading: "Birimo gucapwa\u2026", failed: "Ntibyakunze. Ongera ugerageze.", learn: "Menya byinshi",
     manage: "Gucunga", pin: "PIN", ok: "Sawa", del: "Siba", done: "Birarangiye", posted: "Itangazo ryawe ryasohotse \u{1F4F0}",
-    hold: "Kanda \u{1F5D1} cyangwa ukande igihe kirekire ku itangazo kugira ngo urisibe", only_own: "Ushobora gusiba amatangazo yawe gusa", deleted: "Byasibwe", cancel: "Reka", page: "Urupapuro 1",
+    hold: "Kanda \u270F\uFE0F uhindure cyangwa \u{1F5D1} usibe itangazo ryawe", only_own: "Ushobora gusiba amatangazo yawe gusa", deleted: "Byasibwe", cancel: "Reka", page: "Urupapuro 1",
+    edit: "Hindura", editing: "Hindura itangazo ryawe", save: "Bika impinduka", saving: "Birimo kubikwa\u2026", saved: "Itangazo ryawe ryahinduwe \u2713", keep_media: "Ifoto/video isanzwe", replace: "Simbuza",
   },
 };
 const WISH_KINDS = [
@@ -3822,7 +3852,18 @@ function WishWall({ onClose }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
-  const [media, setMedia] = useState(null); // { file, src, kind }
+  const [media, setMedia] = useState(null); // { file, src, kind } — or { url, src, kind, existing: true } while editing
+  const [editId, setEditId] = useState(0);
+  const couponRef = useRef(null);
+  const startEdit = (x) => {
+    setEditId(x.id);
+    setKind(x.kind === "buy" ? "buy" : "sell");
+    setText(String(x.text || ""));
+    setMedia(x.media ? { url: x.media, src: x.media, kind: x.media_kind === "video" ? "video" : "image", existing: true } : null);
+    setNote(""); setAskDel(0);
+    setTimeout(() => couponRef.current && couponRef.current.scrollIntoView({ behavior: "smooth", block: "start" }), 30);
+  };
+  const cancelEdit = () => { setEditId(0); setText(""); setMedia(null); setKind(""); setNote(""); };
   const [pct, setPct] = useState(-1);
   const fileRef = useRef(null);
   const [voted, setVoted] = useState(() => { try { return JSON.parse(localStorage.getItem(WISH_VOTED_KEY) || "[]"); } catch (e) { return []; } });
@@ -3874,7 +3915,7 @@ function WishWall({ onClose }) {
     } catch (e) { setError(w.failed); }
   }, [w.failed]);
   useEffect(() => { load(sort); }, [sort, load]);
-  useEffect(() => () => { if (media?.src) URL.revokeObjectURL(media.src); }, [media]);
+  useEffect(() => () => { if (media?.src && media.file) URL.revokeObjectURL(media.src); }, [media]);
   const pickFile = (e) => {
     const f = e.target.files && e.target.files[0];
     e.target.value = "";
@@ -3905,12 +3946,22 @@ function WishWall({ onClose }) {
     setBusy(true); setNote("");
     try {
       let mediaUrl = "", mediaKind = "";
-      if (media) {
+      if (media && media.existing) { mediaUrl = media.url; mediaKind = media.kind; }
+      else if (media) {
         setPct(0);
         const file = media.kind === "image" ? await gwamoPreparePicture(media.file) : media.file;
         if (file.size > MKT_MAX_BYTES) throw new Error(w.too_big);
         const up = await uploadMedia(file);
         mediaUrl = up.url; mediaKind = up.media_kind || media.kind;
+      }
+      if (editId) {
+        const res = await fetch(`${API_URL}/api/wishes/edit`, { method: "POST", headers: { "Content-Type": "application/json", ...(pinOk && pin ? { "X-Admin-Pin": pin } : {}) },
+          body: JSON.stringify({ id: editId, vid: gwamoPresenceId(), kind, text: text.trim() || (kind === "sell" ? w.kinds.sell : w.kinds.buy), media: mediaUrl, media_kind: mediaKind }) });
+        const json = await res.json();
+        if (!res.ok || !json.success) throw new Error(json.error || w.failed);
+        setEditId(0); setText(""); setMedia(null); setKind(""); setNote(w.saved); setSort("new"); setFilter(""); setData(json);
+        setPct(-1); setBusy(false);
+        return;
       }
       const res = await fetch(`${API_URL}/api/wishes`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind, text: text.trim() || (kind === "sell" ? w.kinds.sell : w.kinds.buy), name: me.name, flag: me.flag, vid: gwamoPresenceId(), media: mediaUrl, media_kind: mediaKind }) });
       const json = await res.json();
@@ -3966,8 +4017,8 @@ function WishWall({ onClose }) {
           <div className="mkt-ribbon"><span>{w.ribbon}</span></div>
         </header>
         <div className="mkt-scroll">
-          <section className="mkt-coupon">
-            <strong className="mkt-coupon-title">{"\u2702\uFE0F"} {w.place}</strong>
+          <section className={`mkt-coupon${editId ? " is-editing" : ""}`} ref={couponRef}>
+            <strong className="mkt-coupon-title">{editId ? <>{"\u270F\uFE0F"} {w.editing}</> : <>{"\u2702\uFE0F"} {w.place}</>}</strong>
             <div className="mkt-roles" role="group">
               {WISH_KINDS.map((k) => (
                 <button type="button" key={k.key} className={`mkt-role is-${k.key}${kind === k.key ? " is-on" : ""}`} aria-pressed={kind === k.key} onClick={() => { setKind(k.key); setNote(""); }}>
@@ -3980,7 +4031,8 @@ function WishWall({ onClose }) {
             {media ? (
               <div className="mkt-attached">
                 {media.kind === "video" ? <video src={media.src} muted playsInline /> : <img src={media.src} alt="" />}
-                <span>{media.file.name}<small>{(media.file.size / 1048576).toFixed(1)} MB</small></span>
+                <span>{media.existing ? w.keep_media : media.file.name}{!media.existing && <small>{(media.file.size / 1048576).toFixed(1)} MB</small>}</span>
+                {media.existing && <button type="button" className="mkt-replace" onClick={() => fileRef.current && fileRef.current.click()} disabled={busy}>{w.replace}</button>}
                 <button type="button" onClick={() => setMedia(null)} disabled={busy} aria-label="Remove"><X size={16} strokeWidth={2.6} aria-hidden="true" /></button>
               </div>
             ) : (
@@ -3992,7 +4044,10 @@ function WishWall({ onClose }) {
             {pct >= 0 && <div className="mkt-progress"><i style={{ width: `${Math.max(4, pct)}%` }} /><span>{pct === 0 ? w.preparing : w.uploading(pct)}</span></div>}
             <div className="mkt-coupon-foot">
               <small>{me.name ? w.as(`${me.name} ${me.flag}`.trim()) : w.anon} · {text.length}/1000</small>
-              <button type="button" className="mkt-post" onClick={post} disabled={busy || !kind || (text.trim().length < 3 && !media)}>{busy ? w.posting : w.post}</button>
+              <span className="mkt-post-row">
+                {editId > 0 && <button type="button" className="mkt-cancel" onClick={cancelEdit} disabled={busy}>{w.cancel}</button>}
+                <button type="button" className="mkt-post" onClick={post} disabled={busy || !kind || (text.trim().length < 3 && !media)}>{busy ? (editId ? w.saving : w.posting) : (editId ? w.save : w.post)}</button>
+              </span>
             </div>
             {note && <p className="mkt-note" role="status">{note}</p>}
           </section>
@@ -4037,6 +4092,9 @@ function WishWall({ onClose }) {
                   )}
                   {myWishes.includes(x.id) && askDel !== x.id && (
                     <button type="button" className="wish-trash mkt-trash" onPointerDown={(e) => e.stopPropagation()} onClick={() => openAsk(x.id)} aria-label={w.del}>{"\u{1F5D1}"}</button>
+                  )}
+                  {(myWishes.includes(x.id) || pinOk) && askDel !== x.id && (
+                    <button type="button" className="mkt-edit" onPointerDown={(e) => e.stopPropagation()} onClick={() => startEdit(x)} aria-label={w.edit}>{"\u270F\uFE0F"} {w.edit}</button>
                   )}
                   <span className="mkt-tag">{isAd ? (x.kind === "sell" ? "\u{1F3F7}\uFE0F " : "\u{1F6D2} ") : "\u2728 "}{w.kinds[x.kind] || w.kinds.wish}</span>
                   {x.media && (x.media_kind === "video"
@@ -6264,6 +6322,13 @@ function HomeStylesInner() {
       .mkt-want.is-on { color: #fff; background: #d7261e; border-color: #d7261e; }
       .mkt-trash { top: 0; right: 0; background: #fffaf0; border-color: #1d1712; }
       .mkt-ask { border-radius: 4px; }
+      .mkt-edit { position: absolute; top: 0; right: 36px; height: 28px; padding: 0 10px; border: 1.5px solid #1d1712; border-radius: 999px; color: #1d1712; background: #fffaf0; font-family: "DM Sans", system-ui, sans-serif; font-size: 12px; font-weight: 900; cursor: pointer; z-index: 2; }
+      .mkt-edit:active { background: #f2b630; }
+      .mkt-ad.is-mine .mkt-tag, .mkt-ad .mkt-tag { margin-right: 120px; }
+      .mkt-coupon.is-editing { border-color: #1f4fb8; background: #eef3ff; box-shadow: 0 0 0 3px rgba(31, 79, 184, 0.18); }
+      .mkt-post-row { display: inline-flex; gap: 8px; }
+      .mkt-cancel { min-height: 44px; padding: 0 16px; border: 2px solid #1d1712; border-radius: 999px; color: #1d1712; background: #fffaf0; font: inherit; font-size: 14px; font-weight: 800; cursor: pointer; }
+      .mkt-replace { padding: 6px 10px; border: 1.5px solid #1d1712; border-radius: 999px; color: #1d1712; background: #fffaf0; font: inherit; font-size: 12px; font-weight: 800; cursor: pointer; }
       .mkt-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 6px; padding-top: 8px; border-top: 2px solid #1d1712; font-family: "DM Sans", system-ui, sans-serif; font-size: 11px; font-weight: 900; letter-spacing: 0.14em; }
       .mkt-manage { padding: 0; }
       .mkt-manage button { color: #6b5d48 !important; letter-spacing: 0; }
