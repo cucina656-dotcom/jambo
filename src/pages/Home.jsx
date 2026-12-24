@@ -1038,7 +1038,7 @@ function GwGroupChat({ thread, myId, myOwner = "", online, typingNames, text, se
                   onPointerDown={(e) => down(e, m)} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onPointerLeave={() => swipe.current && up()}
                   onContextMenu={(e) => { e.preventDefault(); setMenuFor(m.id); }}
                   onClick={m.failed ? () => onSend({ retry: m }) : undefined}>
-                  {!mine && first && <span className="vrg-name">{m.name}{m.flag ? ` ${m.flag}` : ""}</span>}
+                  {!mine && first && <span className="vrg-name">{m.name}{m.flag ? ` ${m.flag}` : ""}{/^host_\d+$/.test(String(m.pid || "")) && <i className="vrg-host">{"\u{1F916}"} Host</i>}</span>}
                   {m.reply && (
                     <button type="button" className="vrg-quote" onClick={(e) => { e.stopPropagation(); jumpTo(m.reply.id); }}>
                       <strong>{m.reply.n}</strong>
@@ -2581,7 +2581,12 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
       if (msg && msg.t === "m") {
         clearTyping(participant?.identity || "");
         const m = voiceParseMeta(participant?.metadata);
-        const from = { pid: participant?.identity || "", o: String(m.o || ""), name: participant?.name || m.u || "Guest", flag: m.f || "", avatar: m.a || "" };
+        // 🤖 Host messages come from Gwamo's server (no participant): their name and flag travel in msg.h
+        const hostMsg = !participant && msg.h && /^host_\d+$/.test(String(msg.h.id || ""));
+        const from = hostMsg
+          ? { pid: String(msg.h.id), o: "", name: String(msg.h.n || "Host").slice(0, 40), flag: String(msg.h.f || "").slice(0, 16), avatar: /^https:\/\//.test(String(msg.h.a || "")) ? String(msg.h.a) : "" }
+          : { pid: participant?.identity || "", o: String(m.o || ""), name: participant?.name || m.u || "Guest", flag: m.f || "", avatar: m.a || "" };
+        if (!participant && !hostMsg) return; // ignore anything else without a sender
         addChat(from, msg.x || (msg.g ? "\u{1F4F7}" : ""), String(msg.i || ""));
         const img = typeof msg.g === "string" && /\/feedx\/live_chat_image\//.test(msg.g) ? msg.g : "";
         const reply = msg.rp && typeof msg.rp === "object" ? { id: String(msg.rp.id || ""), n: String(msg.rp.n || "").slice(0, 40), x: String(msg.rp.x || "").slice(0, 140), img: msg.rp.img ? 1 : 0 } : null;
@@ -6281,6 +6286,7 @@ function HomeStylesInner() {
       .vrg-watch { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 4px 6px 8px; }
       .vrg-watch span { color: rgba(255, 255, 255, 0.8); font-size: 13.5px; }
       .vrg-watch button { flex: 0 0 auto; min-height: 42px; padding: 0 18px; border: 0; border-radius: 999px; color: #fff; background: linear-gradient(135deg, #ff8a1f, #e5261f); box-shadow: 0 0 14px rgba(255, 106, 26, 0.6); font: inherit; font-size: 14.5px; font-weight: 800; cursor: pointer; }
+      .vrg-host { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 999px; color: #0b0603; background: linear-gradient(135deg, #ffd166, #ff8a1f); font-size: 10.5px; font-style: normal; font-weight: 900; letter-spacing: 0.02em; text-shadow: none; vertical-align: 1px; }
       /* ---- Wish wall ---- */
 
       .wish-overlay { z-index: 10050; }

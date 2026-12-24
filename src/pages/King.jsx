@@ -88,6 +88,141 @@ const MUTE_DURATIONS = [
   ["", "Until I allow it again"],
 ];
 
+// ---- 🤖 Chat hosts: 7 scripted hosts for the live group chat, and a live console to answer visitors as a host ----
+function VoiceHostsManager({ pin }) {
+  const [hosts, setHosts] = useState([]);
+  const [drafts, setDrafts] = useState({});
+  const [open, setOpen] = useState(1);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [chat, setChat] = useState([]);
+  const [as, setAs] = useState(1);
+  const [say, setSay] = useState("");
+  const [reply, setReply] = useState(null);
+  const [sending, setSending] = useState(false);
+
+  const fill = (list) => {
+    setHosts(list);
+    setDrafts(Object.fromEntries(list.map((h) => [h.id, { name: h.name, flag: h.flag, avatar: h.avatar, lines: h.lines, every_min: h.every_min, enabled: h.enabled }])));
+  };
+  async function load() {
+    setBusy(true); setError("");
+    try { fill((await kingApi("/api/king/voice/hosts", pin)).hosts || []); }
+    catch (err) { setError(err.message || "Could not load hosts."); }
+    finally { setBusy(false); }
+  }
+  async function loadChat() {
+    try {
+      const res = await fetch(`${API_URL}/api/voice/chat?room=general`, { cache: "no-store" });
+      const data = await res.json();
+      if (data && Array.isArray(data.messages)) setChat(data.messages.slice(-40).reverse());
+    } catch (e) { /* try again soon */ }
+  }
+  useEffect(() => { load(); loadChat(); const t = setInterval(loadChat, 5000); return () => clearInterval(t); }, [pin]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function save(id, restart) {
+    const d = drafts[id];
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const data = await kingApi("/api/king/voice/hosts/save", pin, { method: "POST", body: JSON.stringify({ id, ...d, restart }) });
+      fill(data.hosts || []);
+      setNotice(`${d.name || `Host ${id}`} saved${d.enabled ? " — on, posting every ~" + d.every_min + " min while visitors are on Gwamo" : " — off"}.`);
+    } catch (err) { setError(err.message || "Could not save."); }
+    finally { setBusy(false); }
+  }
+  async function send() {
+    if (!say.trim()) return;
+    setSending(true); setError(""); setNotice("");
+    try {
+      await kingApi("/api/king/voice/hosts/say", pin, { method: "POST", body: JSON.stringify({ id: as, text: say.trim(), reply: reply ? { id: reply.id, n: reply.name, x: String(reply.text || "").slice(0, 140), img: reply.img ? 1 : 0 } : null }) });
+      setSay(""); setReply(null);
+      setTimeout(loadChat, 600);
+    } catch (err) { setError(err.message || "Could not send."); }
+    finally { setSending(false); }
+  }
+  const set = (id, k, v) => setDrafts((all) => ({ ...all, [id]: { ...all[id], [k]: v } }));
+  const hostName = (id) => (hosts.find((h) => h.id === id) || {}).name || `Host ${id}`;
+
+  return (
+    <div className="hostDesk">
+      <p className="vRules">
+        Hosts show in the live chat with a <b>🤖 Host</b> tag. Write one message per line: an <b>on</b> host posts its next line
+        about every few minutes (a little random, so it feels natural) while visitors are on Gwamo, and starts again from the top
+        after the last line. In the <b>Live console</b> you can write as any host right away, for example to answer a visitor.
+      </p>
+      {error && <div className="vBlocked">{error}</div>}
+      {notice && <div className="hostNotice">{notice}</div>}
+
+      <section className="hostConsole card">
+        <h3>💬 Live console</h3>
+        <div className="hostFeed">
+          {!chat.length && <div className="muted">No messages in the last 10 hours.</div>}
+          {chat.map((m) => {
+            const isHost = /^host_\d+$/.test(String(m.pid || ""));
+            return (
+              <div className={`hostMsg${isHost ? " isHost" : ""}${reply && reply.id === m.id ? " isPicked" : ""}`} key={m.id}>
+                <div>
+                  <b>{m.name} {m.flag}{isHost ? " · 🤖 Host" : ""}</b>
+                  <small>{new Date(m.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</small>
+                </div>
+                <p>{m.img ? "📷 " : ""}{m.text}</p>
+                {!isHost && <button onClick={() => setReply(m)}>↩ Reply as host</button>}
+              </div>
+            );
+          })}
+        </div>
+        {reply && (
+          <div className="hostReplying">
+            <span>Replying to <b>{reply.name}</b>: {String(reply.text || "📷").slice(0, 80)}</span>
+            <button onClick={() => setReply(null)}>✕</button>
+          </div>
+        )}
+        <div className="hostSay">
+          <select value={as} onChange={(e) => setAs(Number(e.target.value))}>
+            {hosts.map((h) => <option key={h.id} value={h.id}>{h.flag} {h.name}</option>)}
+          </select>
+          <textarea rows={2} value={say} maxLength={1000} placeholder={`Write as ${hostName(as)}…`} onChange={(e) => setSay(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} />
+          <button className="primary" onClick={send} disabled={sending || !say.trim()}>{sending ? "Sending…" : "Send"}</button>
+        </div>
+      </section>
+
+      <div className="hostList">
+        {hosts.map((h) => {
+          const d = drafts[h.id] || {};
+          const lines = String(d.lines || "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+          return (
+            <article className={`card hostCard${d.enabled ? " isOn" : ""}`} key={h.id}>
+              <button className="hostHead" onClick={() => setOpen(open === h.id ? 0 : h.id)}>
+                <span className="hostAva">{d.avatar ? <img src={d.avatar} alt="" /> : (d.flag || "🤖")}</span>
+                <span><b>{d.name || `Host ${h.id}`} {d.flag}</b><small>{d.enabled ? `On · every ~${d.every_min} min` : "Off"} · {lines.length} lines{h.line_count ? ` · next: line ${(h.next_idx % h.line_count) + 1}` : ""}</small></span>
+                <i>{open === h.id ? "▲" : "▼"}</i>
+              </button>
+              {open === h.id && (
+                <div className="manage">
+                  <div className="hostRow">
+                    <label>Name<input value={d.name || ""} maxLength={40} onChange={(e) => set(h.id, "name", e.target.value)} /></label>
+                    <label>Flag<input value={d.flag || ""} maxLength={16} placeholder="🇷🇼" onChange={(e) => set(h.id, "flag", e.target.value)} /></label>
+                    <label>Every (min)<input type="number" min={1} max={240} value={d.every_min || 5} onChange={(e) => set(h.id, "every_min", Number(e.target.value))} /></label>
+                  </div>
+                  <label>Photo link (optional, https://…)<input value={d.avatar || ""} placeholder="https://…/photo.jpg" onChange={(e) => set(h.id, "avatar", e.target.value)} /></label>
+                  <label>Lines — one message per line<textarea rows={8} value={d.lines || ""} placeholder={"Muraho mwese! 👋\nWho is listening to music tonight?\n#Tip# Tap 💬 to join the chat"} onChange={(e) => set(h.id, "lines", e.target.value)} /></label>
+                  <label className="hostToggle"><input type="checkbox" checked={Boolean(d.enabled)} onChange={(e) => set(h.id, "enabled", e.target.checked)} /> On — post these lines in the live chat</label>
+                  <div className="actions">
+                    <button className="primary" disabled={busy} onClick={() => save(h.id, false)}>Save</button>
+                    <button disabled={busy} onClick={() => save(h.id, true)}>Save and start from line 1 now</button>
+                  </div>
+                </div>
+              )}
+            </article>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 // ---- Interest rooms: add, rename, reorder, close/reopen, delete ----
 function VoiceRoomsManager({ pin }) {
   const [rooms, setRooms] = useState([]);
@@ -250,6 +385,7 @@ function VoiceModeration({ voice, filter, setFilter, search, busy, onAct, pin })
     ["online", `In room (${online})`],
     ["blocked", `Blocked (${voice.blockedTotal || 0})`],
     ["rooms", "Rooms"],
+    ["hosts", "🤖 Chat hosts"],
   ];
 
   return (
@@ -285,7 +421,9 @@ function VoiceModeration({ voice, filter, setFilter, search, busy, onAct, pin })
         (name, phone, photo) and does not unblock anyone.
       </p>
 
-      {filter === "rooms" ? (
+      {filter === "hosts" ? (
+        <VoiceHostsManager pin={pin} />
+      ) : filter === "rooms" ? (
         <VoiceRoomsManager pin={pin} />
       ) : filter === "blocked" ? (
         <div className="vList">
@@ -1561,6 +1699,32 @@ const CSS = `
 .vHead h3{margin:0 0 4px;font-size:20px}
 .vHead p{margin:0;color:#9aa8ba}
 .vTabs{display:flex;gap:8px;flex-wrap:wrap}
+.hostDesk{display:grid;gap:14px}
+.hostNotice{padding:9px 11px;border-radius:10px;background:#0f2a1c;border:1px solid #1f6b45;color:#bdf3d4;font-size:13px}
+.hostConsole{display:grid;gap:10px}
+.hostConsole h3{margin:0}
+.hostFeed{display:grid;gap:8px;max-height:340px;overflow:auto;padding-right:4px}
+.hostMsg{display:grid;gap:4px;padding:9px 11px;border-radius:10px;background:#101927;border:1px solid #1d2a3b}
+.hostMsg>div{display:flex;justify-content:space-between;gap:10px}
+.hostMsg small{color:#7f8ea3}
+.hostMsg p{margin:0;white-space:pre-wrap;word-break:break-word}
+.hostMsg button{justify-self:start;font-size:12px;padding:5px 10px}
+.hostMsg.isHost{background:#1d1608;border-color:#5c4513}
+.hostMsg.isPicked{outline:2px solid #ffd166}
+.hostReplying{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 10px;border-left:3px solid #ffd166;border-radius:8px;background:#151f2e;font-size:13px}
+.hostSay{display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:end}
+.hostSay textarea{min-height:44px;resize:vertical}
+.hostList{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px;align-items:start}
+.hostCard.isOn{border-color:#5c4513;box-shadow:0 0 0 1px #5c4513 inset}
+.hostHead{display:flex;align-items:center;gap:12px;width:100%;padding:0;border:0;background:none;color:inherit;text-align:left;cursor:pointer}
+.hostHead span:nth-child(2){flex:1;display:grid;gap:2px}
+.hostHead small{color:#8f9caf}
+.hostAva{width:44px;height:44px;display:grid;place-items:center;border-radius:50%;overflow:hidden;background:#101827;border:2px solid #223049;font-size:24px}
+.hostAva img{width:100%;height:100%;object-fit:cover}
+.hostRow{display:grid;grid-template-columns:1fr 90px 110px;gap:8px}
+.hostToggle{display:flex !important;align-items:center;gap:8px;color:#d9e8ff !important;font-size:14px !important}
+.hostToggle input{width:auto !important;margin:0}
+@media (max-width:640px){.hostSay{grid-template-columns:1fr}.hostRow{grid-template-columns:1fr 1fr}}
 .vRules{margin:0 0 16px;padding:12px 14px;border:1px solid #24344d;border-radius:12px;background:#091322;color:#aebed2;font-size:13px;line-height:1.5}
 .vRules b{color:#d9e8ff}
 .vList{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
