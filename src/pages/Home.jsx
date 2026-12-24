@@ -911,7 +911,7 @@ function gwGcDay(at, g) {
   if (same(d, y)) return g.yesterday;
   return d.toLocaleDateString([], { weekday: "long", day: "numeric", month: "short" });
 }
-function GwGroupChat({ thread, myId, online, typingNames, text, setText, onSend, onClose, onImage, lang, canWrite = true, onConnect, onDelete }) {
+function GwGroupChat({ thread, myId, myOwner = "", online, typingNames, text, setText, onSend, onClose, onImage, lang, canWrite = true, onConnect, onDelete }) {
   const g = GW_GC_TEXT[lang] || GW_GC_TEXT.en;
   const listRef = useRef(null);
   const fileRef = useRef(null);
@@ -942,7 +942,7 @@ function GwGroupChat({ thread, myId, online, typingNames, text, setText, onSend,
     lastLenRef.current = thread.length;
     if (added <= 0) return;
     const last = thread[thread.length - 1];
-    if (atBottomRef.current || (last && last.pid === myId)) requestAnimationFrame(() => toBottom(true));
+    if (atBottomRef.current || (last && (last.pid === myId || (myOwner && last.o === myOwner)))) requestAnimationFrame(() => toBottom(true));
     else setFresh((n) => n + added);
   }, [thread.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const onScroll = () => {
@@ -970,7 +970,7 @@ function GwGroupChat({ thread, myId, online, typingNames, text, setText, onSend,
   };
   const startReply = (m) => {
     if (!canWrite) return;
-    setReply({ id: m.id, n: m.pid === myId ? g.you : m.name, x: String(m.text || "").slice(0, 140), img: m.img ? 1 : 0 });
+    setReply({ id: m.id, n: (m.pid === myId || (myOwner && m.o === myOwner)) ? g.you : m.name, x: String(m.text || "").slice(0, 140), img: m.img ? 1 : 0 });
     setMenuFor("");
     setTimeout(() => inputRef.current && inputRef.current.focus(), 30);
   };
@@ -1020,7 +1020,7 @@ function GwGroupChat({ thread, myId, online, typingNames, text, setText, onSend,
         {!thread.length && <p className="vrg-empty">{g.empty}</p>}
         <p className="vrg-expire">{"\u23F3"} {g.expire}</p>
         {thread.map((m) => {
-          const mine = m.pid === myId;
+          const mine = m.pid === myId || Boolean(myOwner && m.o === myOwner);
           const day = gwGcDay(m.at, g);
           const showDay = day !== lastDay;
           lastDay = day;
@@ -2404,6 +2404,7 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
   const [chat, setChat] = useState([]);
   const [thread, setThread] = useState([]); // full group chat (every message, oldest first)
   const joinTokenRef = useRef("");
+  const myOwnerRef = useRef(""); // stays the same on every visit, so old messages are still "mine"
   const addThread = useCallback((m) => {
     if (!m || !m.id) return;
     setThread((list) => {
@@ -2572,13 +2573,15 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
       if (msg && msg.t === "d" && msg.i) {
         // the writer deleted their message: remove it everywhere (only their own)
         const who = participant?.identity || "";
-        setThread((list) => list.filter((x) => !(x.id === msg.i && x.pid === who)));
-        setChat((list) => list.filter((x) => !(x.tid === msg.i && x.pid === who)));
+        const whoOwner = String(voiceParseMeta(participant?.metadata).o || "");
+        const theirs = (x) => x.pid === who || (whoOwner && x.o === whoOwner);
+        setThread((list) => list.filter((x) => !(x.id === msg.i && theirs(x))));
+        setChat((list) => list.filter((x) => !(x.tid === msg.i && theirs(x))));
       }
       if (msg && msg.t === "m") {
         clearTyping(participant?.identity || "");
         const m = voiceParseMeta(participant?.metadata);
-        const from = { pid: participant?.identity || "", name: participant?.name || m.u || "Guest", flag: m.f || "", avatar: m.a || "" };
+        const from = { pid: participant?.identity || "", o: String(m.o || ""), name: participant?.name || m.u || "Guest", flag: m.f || "", avatar: m.a || "" };
         addChat(from, msg.x || (msg.g ? "\u{1F4F7}" : ""), String(msg.i || ""));
         const img = typeof msg.g === "string" && /\/feedx\/live_chat_image\//.test(msg.g) ? msg.g : "";
         const reply = msg.rp && typeof msg.rp === "object" ? { id: String(msg.rp.id || ""), n: String(msg.rp.n || "").slice(0, 40), x: String(msg.rp.x || "").slice(0, 140), img: msg.rp.img ? 1 : 0 } : null;
@@ -2779,6 +2782,7 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
       });
     roomRef.current = room;
     joinTokenRef.current = data.token || "";
+    try { myOwnerRef.current = String(JSON.parse(JSON.parse(atob(String(data.token).split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).metadata || "{}").o || ""); } catch (e) { myOwnerRef.current = ""; }
     await room.connect(data.url, data.token);
     if (room.localParticipant?.permissions) setMicLocked(room.localParticipant.permissions.canPublish === false);
     setStatus("connected");
@@ -3003,7 +3007,7 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
     const pid = room.localParticipant.identity;
     let m = retry ? { ...retry, failed: false, pending: true } : {
       id: `${pid}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-      pid, name: me.username || username, flag: me.flag || "", avatar: me.avatar || "", mine: true,
+      pid, o: myOwnerRef.current, name: me.username || username, flag: me.flag || "", avatar: me.avatar || "", mine: true,
       text, img: "", reply, at: Date.now(), pending: true, localFile: file,
     };
     if (file && !m.img) m.img = URL.createObjectURL(file); // show it at once while it uploads
@@ -3636,6 +3640,7 @@ function OnlineVoiceLanding({ mediaAsk = false, onMediaAskDone, clean = false })
         <GwGroupChat
           thread={thread}
           myId={roomRef.current?.localParticipant?.identity || ""}
+          myOwner={live ? myOwnerRef.current : ""}
           online={participants.length || 1}
           typingNames={Object.keys(typing).filter((pid) => pid !== (roomRef.current?.localParticipant?.identity || "")).map((pid) => (participants.find((p) => p.id === pid) || {}).name).filter(Boolean)}
           text={chatText}
